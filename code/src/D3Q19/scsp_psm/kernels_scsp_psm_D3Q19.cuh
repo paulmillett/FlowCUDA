@@ -7,6 +7,13 @@
 
 
 
+__global__ void psm_zero_forces_D3Q19(
+	float*,
+	float*,
+	float*,
+	int);
+	
+
 __global__ void scsp_psm_initial_equilibrium_D3Q19(
 	float*,
 	float*,
@@ -74,6 +81,17 @@ __global__ void scsp_psm_stream_collide_save_D3Q19(
 
 __device__ void equilibrium_populations_psm_D3Q19(
 	float*,
+	const float,
+	const float,
+	const float,
+	const float);
+	
+	
+__device__ void guo_forcing_psm_D3Q19(
+	float*,
+	const float,
+	const float,
+	const float,
 	const float,
 	const float,
 	const float,

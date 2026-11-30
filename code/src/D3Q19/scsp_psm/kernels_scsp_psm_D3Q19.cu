@@ -5,6 +5,27 @@
 
 
 // --------------------------------------------------------
+// D3Q19 kernel to reset forces to zero: 
+// --------------------------------------------------------
+
+__global__ void psm_zero_forces_D3Q19(
+	float* Fx,
+	float* Fy,
+	float* Fz,
+	int nVoxels)
+{
+	// define current voxel:
+	int i = blockIdx.x*blockDim.x + threadIdx.x;	
+	if (i < nVoxels) {			
+		Fx[i] = 0.0;
+		Fy[i] = 0.0;
+		Fz[i] = 0.0;
+	}
+}
+
+
+
+// --------------------------------------------------------
 // D3Q19 initialize kernel:
 // --------------------------------------------------------
 
@@ -419,6 +440,218 @@ __global__ void scsp_psm_stream_collide_save_D3Q19(
 
 
 // --------------------------------------------------------
+// D3Q19 update kernel tailored for the partially-saturated
+// method for particle suspensions, see: Noble & Torczynski,
+// A Lattice-Boltzmann Method for Partially Saturated
+// Computational Cells,
+// International Journal of Modern Physics C, 09(08):1189–1201, 1998.
+//
+// This algorithm is based on the optimized "stream-collide-
+// save" algorithm recommended by T. Kruger in the 
+// textbook: "The Lattice Boltzmann Method: Principles
+// and Practice".
+//
+// This kernel also includes external forces via the Guo forcing
+// term in the computation.
+// --------------------------------------------------------
+
+__global__ void scsp_psm_stream_collide_save_forcing_D3Q19(
+	float* f1,
+    float* f2,
+    float* r,
+    float* u,
+    float* v,
+    float* w,
+	float* Fx,
+	float* Fy,
+	float* Fz,
+    float* eps,
+    int* pID,
+    int* streamIndex,
+    sphere* spheres,
+    float nu,
+    int Nx,
+    int Ny,
+    int Nz,
+    int nVoxels,
+	float3 Box,
+	int3 pbcFlag)
+{
+    
+	// -----------------------------------------------
+    // define voxel:
+    // -----------------------------------------------
+    
+	int i = blockIdx.x * blockDim.x + threadIdx.x;
+    
+    if (i < nVoxels) {
+        
+        // --------------------------------------------------        
+        // voxel-specific parameters:
+        // --------------------------------------------------
+		
+        const int offst = 19 * i;    
+        const float epsilon = eps[i];
+		const float tauinv = 2.0f/(6.0f*nu + 1.0f);   // 1/tau
+        
+        // --------------------------------------------------        
+        // STREAMING - load populations from adjacent voxels
+        // --------------------------------------------------
+		
+		float ft[19];
+        ft[0]  = f1[streamIndex[offst+0]];                    
+        ft[1]  = f1[streamIndex[offst+1]]; 
+        ft[2]  = f1[streamIndex[offst+2]];  
+        ft[3]  = f1[streamIndex[offst+3]];  
+        ft[4]  = f1[streamIndex[offst+4]];  
+        ft[5]  = f1[streamIndex[offst+5]]; 
+        ft[6]  = f1[streamIndex[offst+6]];  
+        ft[7]  = f1[streamIndex[offst+7]];  
+        ft[8]  = f1[streamIndex[offst+8]]; 
+        ft[9]  = f1[streamIndex[offst+9]]; 
+        ft[10] = f1[streamIndex[offst+10]];     
+        ft[11] = f1[streamIndex[offst+11]];     
+        ft[12] = f1[streamIndex[offst+12]];     
+        ft[13] = f1[streamIndex[offst+13]];     
+        ft[14] = f1[streamIndex[offst+14]];     
+        ft[15] = f1[streamIndex[offst+15]];     
+        ft[16] = f1[streamIndex[offst+16]];     
+        ft[17] = f1[streamIndex[offst+17]];     
+        ft[18] = f1[streamIndex[offst+18]];     
+                
+        // --------------------------------------------------
+        // MACROS - calculate the velocity and density
+        // --------------------------------------------------
+		
+        float rho = ft[0]+ft[1]+ft[2]+ft[3]+ft[4]+ft[5]+ft[6]+ft[7]+ft[8]+ft[9]+ft[10]+ft[11]+
+                    ft[12]+ft[13]+ft[14]+ft[15]+ft[16]+ft[17]+ft[18];
+        float rhoinv = 1.0f / rho;
+        float ux = rhoinv*(ft[1] + ft[7] + ft[9]  + ft[13] + ft[15] - (ft[2] + ft[8]  + ft[10] + ft[14] + ft[16]));
+        float vy = rhoinv*(ft[3] + ft[7] + ft[11] + ft[14] + ft[17] - (ft[4] + ft[8]  + ft[12] + ft[13] + ft[18]));
+        float wz = rhoinv*(ft[5] + ft[9] + ft[11] + ft[16] + ft[18] - (ft[6] + ft[10] + ft[12] + ft[15] + ft[17]));
+        
+        // --------------------------------------------------
+        // COLLISION - Standard equilibrium populations
+        // --------------------------------------------------
+		
+		float feq[19];
+		equilibrium_populations_psm_D3Q19(feq,rho,ux,vy,wz);
+		
+        // --------------------------------------------------
+        // GUO FORCING - incorporate external forces
+        // --------------------------------------------------
+		
+		float F[19];
+		guo_forcing_psm_D3Q19(F,Fx[i],Fy[i],Fz[i],ux,vy,wz);
+		
+        // --------------------------------------------------
+        // PSM MODIFICATION (Noble & Torczynski, 1998)
+		// for fully or partially solid cells:
+        // --------------------------------------------------
+		
+        if (epsilon > 0.0f) {
+			
+			// Calculate weighting factor B(eps, tau) where (tau - 0.5) = 3*nu
+            float tau_minus_half = 3.0f * nu;
+            float B = (epsilon * tau_minus_half) / ((1.0f - epsilon) + tau_minus_half);
+						
+            // Unravel 1D index into 3D grid spatial coordinates (x, y, z)
+            int x = i % Nx;
+            int y = (i / Nx) % Ny;
+            int z = i / (Nx * Ny);
+
+            // Distance between lattice site and particle center
+            int id = pID[i];
+            sphere p = spheres[id];
+            float rx = (float)x - p.r.x;
+            float ry = (float)y - p.r.y;
+            float rz = (float)z - p.r.z;   
+						
+			// Correct for PBCs
+			rx -= roundf(rx/Box.x)*Box.x*pbcFlag.x;
+			ry -= roundf(ry/Box.y)*Box.y*pbcFlag.y;
+			rz -= roundf(rz/Box.z)*Box.z*pbcFlag.z;
+						
+			// Compute local solid velocity: u_s = V_p + omega_p x (x - X_p)
+            float usx = p.v.x + (p.w.y * rz - p.w.z * ry);
+            float usy = p.v.y + (p.w.z * rx - p.w.x * rz);
+            float usz = p.v.z + (p.w.x * ry - p.w.y * rx);
+						
+			// Equilibrium populations based on solid velocity
+			float feqS[19];
+			equilibrium_populations_psm_D3Q19(feqS,rho,usx,usy,usz);
+			
+            // Direction opposite lookup map for D3Q19
+            const int opp[19] = {0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17};
+			
+			// hydrodynamic forces acting on the particles
+            float fx_node = 0.0f;
+            float fy_node = 0.0f;
+            float fz_node = 0.0f;
+			
+			// Define D3Q19 lattice velocity vectors
+            const float cx[19] = {0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  0.0f,  0.0f,  1.0f, -1.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f,  1.0f, -1.0f,  0.0f,  0.0f};
+            const float cy[19] = {0.0f,  0.0f,  0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f, -1.0f,  1.0f,  0.0f,  0.0f,  1.0f, -1.0f};
+            const float cz[19] = {0.0f,  0.0f,  0.0f,  0.0f,  0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f,  1.0f, -1.0f,  0.0f,  0.0f, -1.0f,  1.0f, -1.0f,  1.0f};
+						
+            // Blended collision operator
+            for (int q=0; q<19; q++) {
+				// fluid portion				
+                float omegaF = -(ft[q] - feq[q])*tauinv;
+				// non-equil BB solid collision
+				int qopp = opp[q];
+				float omegaS = ft[qopp] - ft[q] + feqS[q] - feq[qopp];
+				f2[offst + q] = ft[q] + (1.0f - B)*omegaF + B*omegaS + F[q];
+				// sum hydrodynamic forces acting on the particle due to momemtum exchange
+                fx_node += omegaS*cx[q];
+                fy_node += omegaS*cy[q];
+                fz_node += omegaS*cz[q];
+            }
+            fx_node *= B;
+			fy_node *= B;
+			fz_node *= B;
+			
+			// negative of the momentum-exchange force is applied to the particle
+            fx_node *= -1.0f;
+			fy_node *= -1.0f;
+			fz_node *= -1.0f;
+						
+			// Add local hydrodynamic forces to the particle            
+			atomicAdd(&spheres[id].f.x, fx_node);
+            atomicAdd(&spheres[id].f.y, fy_node);
+            atomicAdd(&spheres[id].f.z, fz_node);
+
+            // Add local hydrodynamic torques to the particle, T = r x F
+			atomicAdd(&spheres[id].t.x, ry * fz_node - rz * fy_node);
+            atomicAdd(&spheres[id].t.y, rz * fx_node - rx * fz_node);
+            atomicAdd(&spheres[id].t.z, rx * fy_node - ry * fx_node);			
+			
+        } 
+		
+        // --------------------------------------------------
+        // Standard fluid collision:
+        // --------------------------------------------------
+		
+		else {
+            for (int q=0; q<19; q++) {
+				f2[offst + q] = ft[q] - tauinv*(ft[q] - feq[q]) + F[q];
+			}
+        }
+
+        // --------------------------------------------------        
+        // SAVE - write macros to arrays 
+        // --------------------------------------------------
+		
+        r[i] = rho;
+        u[i] = ux;
+        v[i] = vy;
+        w[i] = wz;
+    }
+}
+
+
+
+// --------------------------------------------------------
 // D3Q19 equilibrium populations:
 // NOTE: the f[19] array here is a local array
 // --------------------------------------------------------
@@ -431,51 +664,230 @@ __device__ void equilibrium_populations_psm_D3Q19(
 	const float w)
 {
 	// constants:
-	const float w0r = r*1.0/3.0;
-	const float wsr = r*1.0/18.0;
-	const float wdr = r*1.0/36.0;
-	const float omusq = 1.0 - 1.5*(u*u + v*v + w*w);	
-	const float tux = 3.0*u;
-	const float tvy = 3.0*v;
-	const float twz = 3.0*w;
+	const float w0r = r*1.0f/3.0f;
+	const float wsr = r*1.0f/18.0f;
+	const float wdr = r*1.0f/36.0f;
+	const float omusq = 1.0f - 1.5f*(u*u + v*v + w*w);	
+	const float tux = 3.0f*u;
+	const float tvy = 3.0f*v;
+	const float twz = 3.0f*w;
 	// equilibrium populations:
 	f[0] = w0r*(omusq);				
 	float cidot3u = tux;
-	f[1] = wsr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[1] = wsr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = -tux;
-	f[2] = wsr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[2] = wsr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = tvy;
-	f[3] = wsr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[3] = wsr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = -tvy;
-	f[4] = wsr*(omusq + cidot3u*(1.0+0.5*cidot3u));	
+	f[4] = wsr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));	
 	cidot3u = twz;
-	f[5] = wsr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[5] = wsr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = -twz;
-	f[6] = wsr*(omusq + cidot3u*(1.0+0.5*cidot3u));		
+	f[6] = wsr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));		
 	cidot3u = tux+tvy;
-	f[7] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[7] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = -(tux+tvy);
-	f[8] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[8] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = tux+twz;
-	f[9] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[9] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = -(tux+twz);
-	f[10] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[10] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = tvy+twz;
-	f[11] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[11] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = -(tvy+twz);
-	f[12] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[12] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = tux-tvy;
-	f[13] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[13] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = tvy-tux;
-	f[14] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[14] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = tux-twz;
-	f[15] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[15] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = twz-tux;
-	f[16] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[16] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = tvy-twz;
-	f[17] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[17] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
 	cidot3u = twz-tvy;
-	f[18] = wdr*(omusq + cidot3u*(1.0+0.5*cidot3u));
+	f[18] = wdr*(omusq + cidot3u*(1.0f+0.5f*cidot3u));
+}
+
+
+
+// --------------------------------------------------------
+// Guo forcing term for the D3Q19 lattice:
+// --------------------------------------------------------
+
+__device__ void guo_forcing_psm_D3Q19(
+	float* F,	
+	const float Fx,
+	const float Fy,
+	const float Fz,
+	const float ux,
+	const float vy,
+	const float wz,
+	const float tauinv)
+{
+	// constants:
+	const float w0 = 1.0f/3.0f;
+	const float ws = 1.0f/18.0f;
+	const float wd = 1.0f/36.0f;
+	const float omomega2 = 1.0f - 0.5f*tauinv;
+	
+	// ---------------------------------------------
+	// Guo forcing terms (assuming dt = 1):
+	// ---------------------------------------------
+	
+	// direction 0:
+	float evel = 0.0f;       // e dot velocity
+	float emiu = 0.0f-ux;    // e minus u
+	float emiv = 0.0f-vy;    // e minus v
+	float emiw = 0.0f-wz;    // e minus w
+	float frc = w0*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw));
+	F[0] = omomega2*frc;
+	
+	// direction 1:
+	evel = ux;
+	emiu = 1.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = 0.0f-wz;
+	frc = ws*(Fx*(3.0f*emiu + 9.0f*evel) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw));
+	F[1] = omomega2*frc;
+	
+	// direction 2
+	evel = -ux;
+	emiu = -1.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = 0.0f-wz;
+	frc = ws*(Fx*(3.0f*emiu - 9.0f*evel) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw));
+	F[2] = omomega2*frc;
+	
+	// direction 3
+	evel = vy;
+	emiu = 0.0f-ux;
+	emiv = 1.0f-vy;
+	emiw = 0.0f-wz;
+	frc = ws*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv + 9.0f*evel) + Fz*(3.0f*emiw));
+	F[3] = omomega2*frc;
+	
+	// direction 4
+	evel = -vy;
+	emiu = 0.0f-ux;
+	emiv = -1.0f-vy;
+	emiw = 0.0f-wz;
+	frc = ws*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv - 9.0f*evel) + Fz*(3.0f*emiw));
+	F[4] = omomega2*frc;
+	
+	// direction 5
+	evel = wz;
+	emiu = 0.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = 1.0f-wz;
+	frc = ws*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw + 9.0f*evel));
+	F[5] = omomega2*frc;
+	
+	// direction 6
+	evel = -wz;
+	emiu = 0.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = -1.0f-wz;
+	frc = ws*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw - 9.0f*evel));
+	F[6] = omomega2*frc;
+	
+	// direction 7
+	evel = ux+vy;
+	emiu = 1.0f-ux;
+	emiv = 1.0f-vy;
+	emiw = 0.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu + 9.0f*evel) + Fy*(3.0f*emiv + 9.0f*evel) + Fz*(3.0f*emiw));
+	F[7] = omomega2*frc;
+	
+	// direction 8
+	evel = -ux-vy;
+	emiu = -1.0f-ux;
+	emiv = -1.0f-vy;
+	emiw = 0.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu - 9.0f*evel) + Fy*(3.0f*emiv - 9.0f*evel) + Fz*(3.0f*emiw));
+	F[8] = omomega2*frc;
+	
+	// direction 9
+	evel = ux+wz;
+	emiu = 1.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = 1.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu + 9.0f*evel) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw + 9.0f*evel));
+	F[9] = omomega2*frc;
+	
+	// direction 10
+	evel = -ux-wz;
+	emiu = -1.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = -1.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu - 9.0f*evel) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw - 9.0f*evel));
+	F[10] = omomega2*frc;
+	
+	// direction 11
+	evel = vy+wz;
+	emiu = 0.0f-ux;
+	emiv = 1.0f-vy;
+	emiw = 1.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv + 9.0f*evel) + Fz*(3.0f*emiw + 9.0f*evel));
+	F[11] = omomega2*frc;
+	
+	// direction 12
+	evel = -vy-wz;
+	emiu = 0.0f-ux;
+	emiv = -1.0f-vy;
+	emiw = -1.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv - 9.0f*evel) + Fz*(3.0f*emiw - 9.0f*evel));
+	F[12] = omomega2*frc;
+	
+	// direction 13
+	evel = ux-vy;
+	emiu = 1.0f-ux;
+	emiv = -1.0f-vy;
+	emiw = 0.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu + 9.0f*evel) + Fy*(3.0f*emiv - 9.0f*evel) + Fz*(3.0f*emiw));
+	F[13] = omomega2*frc;
+	
+	// direction 14
+	evel = -ux+vy;
+	emiu = -1.0f-ux;
+	emiv = 1.0f-vy;
+	emiw = 0.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu - 9.0f*evel) + Fy*(3.0f*emiv + 9.0f*evel) + Fz*(3.0f*emiw));
+	F[14] = omomega2*frc;
+	
+	// direction 15
+	evel = ux-wz;
+	emiu = 1.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = -1.0f-wz; 
+	frc = wd*(Fx*(3.0f*emiu + 9.0f*evel) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw - 9.0f*evel));
+	F[15] = omomega2*frc;
+	
+	// direction 16
+	evel = -ux+wz;
+	emiu = -1.0f-ux;
+	emiv = 0.0f-vy;
+	emiw = 1.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu - 9.0f*evel) + Fy*(3.0f*emiv) + Fz*(3.0f*emiw + 9.0f*evel));
+	F[16] = omomega2*frc;
+	
+	// direction 17
+	evel = vy-wz;
+	emiu = 0.0f-ux;
+	emiv = 1.0f-vy;
+	emiw = -1.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv + 9.0f*evel) + Fz*(3.0f*emiw - 9.0f*evel));
+	F[17] = omomega2*frc;
+	
+	// direction 18
+	evel = -vy+wz;
+	emiu = 0.0f-ux;
+	emiv = -1.0f-vy;
+	emiw = 1.0f-wz;
+	frc = wd*(Fx*(3.0f*emiu) + Fy*(3.0f*emiv - 9.0f*evel) + Fz*(3.0f*emiw + 9.0f*evel));
+	F[18] = omomega2*frc;
 }
 
 
@@ -528,8 +940,8 @@ __global__ void scmp_psm_Shan_Chen_Forces_D3Q19(
 		
 		// local voxel info:
 		const int offst = i*19;
-		const float ws = 1.0/18.0;
-		const float wd = 1.0/36.0;
+		const float ws = 1.0f/18.0f;
+		const float wd = 1.0f/36.0f;
 		float p0 = psi_SC_SCMP(r[i]);
 		
 		// neighbor psi values:

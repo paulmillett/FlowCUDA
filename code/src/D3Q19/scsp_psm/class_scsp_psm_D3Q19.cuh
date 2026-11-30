@@ -23,8 +23,7 @@ private:
 	int nSpheres;
 	float nu;
 	float dt;
-	float repA;
-	float repD;
+	float G;
 	bool forceFlag;
 	float3 Box;
 	int3 pbcFlag;
@@ -92,7 +91,8 @@ public:
 	void map_particles_to_lattice(int,int);
 	void zero_sphere_forces_torques(int,int);
 	void stream_collide_save(int,int);
-	void stream_collide_save_forcing(int,int);	
+	void stream_collide_save_forcing(int,int);
+	void scmp_Shan_Chen_Forces(int,int);
 	void set_boundary_shear_velocity(float,float,int,int);
 	void set_boundary_slit_velocity(float,int,int);
 	void set_channel_wall_velocity(float,int,int);
@@ -105,7 +105,8 @@ public:
 	void zero_forces(int,int);
 	void add_body_force(float,float,float,int,int);	
 	void add_body_force_kolmogorov(float,int,int);	
-	void vtk_structured_output_ruvw(std::string,int,int,int,int,int);	
+	void vtk_structured_output_ruvw(std::string,int,int,int,int,int);
+	void vtk_output_spheres(std::string,int);	
 
 };
 

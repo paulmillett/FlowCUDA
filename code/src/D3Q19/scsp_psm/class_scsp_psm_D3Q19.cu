@@ -52,6 +52,7 @@ class_scsp_psm_D3Q19::class_scsp_psm_D3Q19()
 	nVoxels = inputParams("Lattice/nVoxels",0);
 	nu = inputParams("LBM/nu",0.1666666);
 	dt = inputParams("Time/dt",1.0);
+	G = inputParams("LBM/G",0.0);
 	forceFlag = false;
 	
 	// particle data:
@@ -460,6 +461,36 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_shear(float shearVel, int nBlocks, int
 
 
 
+void class_scsp_psm_D3Q19::stepPSM_verlet_scmp_shear(float shearVel, int nBlocks, int nThreads)
+{
+	
+	// first velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_1(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// zero forces for both LBM and spheres:
+	zero_forces(nBlocks,nThreads);
+	zero_sphere_forces_torques(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// particle-particle interactions:
+	radix_sphere_interactions_with_friction(nBlocks,nThreads);
+	
+	// map particles to the LBM lattice:
+	map_particles_to_lattice(nBlocks,nThreads);
+	
+	// update fluid with scmp algorithm:
+	scmp_Shan_Chen_Forces(nBlocks,nThreads);
+	stream_collide_save_forcing(nBlocks,nThreads);
+	set_boundary_shear_velocity(-shearVel,shearVel,nBlocks,nThreads);
+	
+	// second velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_2(nBlocks,nThreads);
+	
+}
+
+
+
 
 
 
@@ -538,14 +569,25 @@ void class_scsp_psm_D3Q19::stream_collide_save(int nBlocks, int nThreads)
 
 void class_scsp_psm_D3Q19::stream_collide_save_forcing(int nBlocks, int nThreads)
 {
-	/*
 	if (!forceFlag) cout << "Warning: LBM force arrays have not been initialized" << endl;
 	scsp_stream_collide_save_forcing_D3Q19 
-	<<<nBlocks,nThreads>>> (f1,f2,r,u,v,w,Fx,Fy,Fz,streamIndex,voxelType,iolets,nu,nVoxels);
+	<<<nBlocks,nThreads>>> (f1,f2,r,u,v,w,Fx,Fy,Fz,eps,pID,streamIndex,spheres,nu,Nx,Ny,Nz,nVoxels,Box,pbcFlag);
 	float* temp = f1;
 	f1 = f2;
 	f2 = temp;
-	*/
+}
+
+
+
+// --------------------------------------------------------
+// Call to "scmp_psm_Shan_Chen_Forces_D3Q19" kernel:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::scmp_Shan_Chen_Forces(int nBlocks, int nThreads)
+{
+	if (!forceFlag) cout << "Warning: LBM force arrays have not been initialized" << endl;
+	scmp_psm_Shan_Chen_Forces_D3Q19 
+	<<<nBlocks,nThreads>>> (f1,r,Fx,Fy,Fz,nList,nVoxels,G);
 }
 
 
@@ -723,16 +765,14 @@ void class_scsp_psm_D3Q19::set_boundary_duct_density(int nBlocks, int nThreads)
 
 
 // --------------------------------------------------------
-// Call to "scsp_zero_forces_D3Q19" kernel:
+// Call to "psm_zero_forces_D3Q19" kernel:
 // --------------------------------------------------------
 
 void class_scsp_psm_D3Q19::zero_forces(int nBlocks, int nThreads)
 {
-	/*
 	if (!forceFlag) cout << "Warning: LBM force arrays have not been initialized" << endl;
-	scsp_zero_forces_D3Q19 
+	psm_zero_forces_D3Q19 
 	<<<nBlocks,nThreads>>> (Fx,Fy,Fz,nVoxels);
-	*/
 }
 
 
@@ -796,10 +836,76 @@ void class_scsp_psm_D3Q19::add_body_force_kolmogorov(float Fo, int nBlocks, int 
 // --------------------------------------------------------
 
 void class_scsp_psm_D3Q19::vtk_structured_output_ruvw(std::string tagname, int tagnum,
-                                            int iskip, int jskip, int kskip, int precision)
+                                                      int iskip, int jskip, int kskip, int precision)
 {
 	write_vtk_structured_grid(tagname,tagnum,Nx,Ny,Nz,epsH,uH,vH,wH,iskip,jskip,kskip,precision);
 }
+
+
+
+// --------------------------------------------------------
+// Write VTK output for spheres:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::vtk_output_spheres(std::string tagname, int tagnum)
+{	
+    // -----------------------------------
+    //	Define the file location and name:
+    // -----------------------------------
+
+    ofstream outfile;
+    std::stringstream filenamecombine;
+    filenamecombine << "vtkoutput/" << tagname << "_" << tagnum << ".vtk";
+    string filename = filenamecombine.str();
+    outfile.open(filename.c_str(), ios::out | ios::app);
+
+    // -----------------------------------
+    //	Write the 'vtk' file header:
+    // -----------------------------------
+
+    string d = "   ";
+    outfile << "# vtk DataFile Version 3.1" << endl;
+    outfile << "VTK file containing particle data" << endl;
+    outfile << "ASCII" << endl;
+    outfile << " " << endl;
+    outfile << "DATASET POLYDATA" << endl;
+    outfile << " " << endl;
+    outfile << "POINTS" << d << nSpheres << d << " float" << endl;
+
+    // -----------------------------------
+    //	Write the position data:
+    // -----------------------------------
+
+    for (int i=0; i<nSpheres; i++) {
+        outfile << fixed << setprecision(3) << spheresH[i].r.x << d << 
+			                                   spheresH[i].r.y << d << 
+											   spheresH[i].r.z << endl;
+    }
+
+    // -----------------------------------
+    //	write the radius data
+    // -----------------------------------
+
+    outfile << "POINT_DATA\t" << d << nSpheres << endl;
+    outfile << "SCALARS radius float\n";
+    outfile << "LOOKUP_TABLE default\n";
+
+    for (int i=0; i<nSpheres; i++) {
+        outfile << fixed << setprecision(3) << spheresH[i].rad << endl;
+    }
+
+    // -----------------------------------
+    //	Close the file:
+    // -----------------------------------
+
+    outfile.close();
+	
+}
+
+
+
+
+
 
 
 
