@@ -79,6 +79,29 @@ __global__ void scsp_psm_stream_collide_save_D3Q19(
 	int3);
 
 
+__global__ void scsp_psm_stream_collide_save_forcing_D3Q19(
+	float*,
+    float*,
+    float*,
+    float*,
+    float*,
+    float*,
+	float*,
+	float*,
+	float*,
+    float*,
+    int*,
+    int*,
+    sphere*,
+    float,
+    int,
+    int,
+    int,
+    int,
+	float3,
+	int3);
+		
+
 __device__ void equilibrium_populations_psm_D3Q19(
 	float*,
 	const float,

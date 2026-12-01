@@ -9,7 +9,7 @@ TARGET_PATH = ./bin
 TARGET_NAME_OPT = FlowCUDA
 TARGET_NAME_DBG = dbg$(TARGET_NAME_OPT)
 OBJ_PATH = ./obj
-CFLAGS = -std=c++11
+CFLAGS = -std=c++14
 #CUDAFLAGS = --gpu-architecture=compute_35 --gpu-code=sm_35
 CUDAFLAGS = -lcufft -lcusparse
 DBG_CFLAGS = $(CFLAGS) -g -DDEBUG

@@ -80,6 +80,7 @@ scsp_3D_psm_shear_bubble::scsp_3D_psm_shear_bubble() : lbm()
 	// ----------------------------------------------
 	
 	lbm.allocate();
+	lbm.allocate_forces();
 	
 	cout << "Done with Constructor!" << endl;
 	
@@ -138,7 +139,7 @@ void scsp_3D_psm_shear_bubble::initSystem()
 	// ----------------------------------------------			
 	// initialize bubble: 
 	// ----------------------------------------------
-
+		
 	for (int k=0; k<Nz; k++) {
 		for (int j=0; j<Ny; j++) {
 			for (int i=0; i<Nx; i++) {		
@@ -147,10 +148,33 @@ void scsp_3D_psm_shear_bubble::initSystem()
 				float dy = float(j) - 31.5;
 				float dz = float(k) - 15.0;
 				float dr = sqrt(dx*dx + dy*dy + dz*dz);
-				if (dr < 8.0) lbm.setR(ndx,0.02);
+				if (dr < 8.0) lbm.setR(ndx,0.07);
+				if (dr >= 8.0 && dr < 10.0) {
+					float rinter = 0.07 + (1.0-0.07)/(2.0)*(dr-8.0);
+					lbm.setR(ndx,rinter);
+				}
 			}
 		}
 	}
+		
+	/*
+	for (int k=0; k<Nz; k++) {
+		for (int j=0; j<Ny; j++) {
+			for (int i=0; i<Nx; i++) {		
+				int ndx = k*Nx*Ny + j*Nx + i;
+				float dx = float(i) - 45.0;
+				float dy = float(j) - 31.5;
+				float dz = float(k) - 15.0;
+				float dr = sqrt(dz*dz);
+				if (dr < 8.0) lbm.setR(ndx,0.02);
+				if (dr >= 8.0 && dr < 10.0) {
+					float rinter = 0.02 + (1.0-0.02)/(2.0)*(dr-8.0);
+					lbm.setR(ndx,rinter);
+				}
+			}
+		}
+	}
+	*/
 	
 	// ----------------------------------------------			
 	// set periodic boundary conditions: 

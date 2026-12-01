@@ -87,6 +87,7 @@ public:
 	void set_sphere_radius(int,float);
 	void zero_sphere_forces_velocities(int);
 	void stepPSM_verlet_shear(float,int,int);
+	void stepPSM_verlet_scmp_shear(float,int,int);
 	void initial_equilibrium(int,int);
 	void map_particles_to_lattice(int,int);
 	void zero_sphere_forces_torques(int,int);

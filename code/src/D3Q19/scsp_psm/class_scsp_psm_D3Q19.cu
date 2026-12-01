@@ -440,7 +440,7 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_shear(float shearVel, int nBlocks, int
 	cudaDeviceSynchronize();
 	
 	// zero forces for both LBM and spheres:
-	zero_forces(nBlocks,nThreads);
+	//zero_forces(nBlocks,nThreads);
 	zero_sphere_forces_torques(nBlocks,nThreads);
 	cudaDeviceSynchronize();
 	
@@ -570,7 +570,7 @@ void class_scsp_psm_D3Q19::stream_collide_save(int nBlocks, int nThreads)
 void class_scsp_psm_D3Q19::stream_collide_save_forcing(int nBlocks, int nThreads)
 {
 	if (!forceFlag) cout << "Warning: LBM force arrays have not been initialized" << endl;
-	scsp_stream_collide_save_forcing_D3Q19 
+	scsp_psm_stream_collide_save_forcing_D3Q19 
 	<<<nBlocks,nThreads>>> (f1,f2,r,u,v,w,Fx,Fy,Fz,eps,pID,streamIndex,spheres,nu,Nx,Ny,Nz,nVoxels,Box,pbcFlag);
 	float* temp = f1;
 	f1 = f2;
@@ -838,7 +838,7 @@ void class_scsp_psm_D3Q19::add_body_force_kolmogorov(float Fo, int nBlocks, int 
 void class_scsp_psm_D3Q19::vtk_structured_output_ruvw(std::string tagname, int tagnum,
                                                       int iskip, int jskip, int kskip, int precision)
 {
-	write_vtk_structured_grid(tagname,tagnum,Nx,Ny,Nz,epsH,uH,vH,wH,iskip,jskip,kskip,precision);
+	write_vtk_structured_grid(tagname,tagnum,Nx,Ny,Nz,rH,uH,vH,wH,iskip,jskip,kskip,precision);
 }
 
 

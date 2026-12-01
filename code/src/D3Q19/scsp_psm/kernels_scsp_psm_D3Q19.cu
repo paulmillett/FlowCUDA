@@ -526,9 +526,9 @@ __global__ void scsp_psm_stream_collide_save_forcing_D3Q19(
         float rho = ft[0]+ft[1]+ft[2]+ft[3]+ft[4]+ft[5]+ft[6]+ft[7]+ft[8]+ft[9]+ft[10]+ft[11]+
                     ft[12]+ft[13]+ft[14]+ft[15]+ft[16]+ft[17]+ft[18];
         float rhoinv = 1.0f / rho;
-        float ux = rhoinv*(ft[1] + ft[7] + ft[9]  + ft[13] + ft[15] - (ft[2] + ft[8]  + ft[10] + ft[14] + ft[16]));
-        float vy = rhoinv*(ft[3] + ft[7] + ft[11] + ft[14] + ft[17] - (ft[4] + ft[8]  + ft[12] + ft[13] + ft[18]));
-        float wz = rhoinv*(ft[5] + ft[9] + ft[11] + ft[16] + ft[18] - (ft[6] + ft[10] + ft[12] + ft[15] + ft[17]));
+        float ux = rhoinv*(ft[1] + ft[7] + ft[9]  + ft[13] + ft[15] - (ft[2] + ft[8]  + ft[10] + ft[14] + ft[16]) + 0.5*Fx[i]);
+        float vy = rhoinv*(ft[3] + ft[7] + ft[11] + ft[14] + ft[17] - (ft[4] + ft[8]  + ft[12] + ft[13] + ft[18]) + 0.5*Fy[i]);
+        float wz = rhoinv*(ft[5] + ft[9] + ft[11] + ft[16] + ft[18] - (ft[6] + ft[10] + ft[12] + ft[15] + ft[17]) + 0.5*Fz[i]);
         
         // --------------------------------------------------
         // COLLISION - Standard equilibrium populations
@@ -542,7 +542,7 @@ __global__ void scsp_psm_stream_collide_save_forcing_D3Q19(
         // --------------------------------------------------
 		
 		float F[19];
-		guo_forcing_psm_D3Q19(F,Fx[i],Fy[i],Fz[i],ux,vy,wz);
+		guo_forcing_psm_D3Q19(F,Fx[i],Fy[i],Fz[i],ux,vy,wz,tauinv);
 		
         // --------------------------------------------------
         // PSM MODIFICATION (Noble & Torczynski, 1998)

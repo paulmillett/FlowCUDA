@@ -240,7 +240,8 @@ void scsp_3D_psm_shear::writeOutput(std::string tagname, int step)
 	// ----------------------------------------------
 	
 	int precision = 3;
-	lbm.vtk_structured_output_ruvw(tagname,step,iskip,jskip,kskip,precision); 
+	lbm.vtk_structured_output_ruvw(tagname,step,iskip,jskip,kskip,precision);
+	lbm.vtk_output_spheres("spheres",step);
 }
 
 

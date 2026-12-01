@@ -67,6 +67,7 @@
 # include "../Apps/scsp_3D_discs_shear.cuh"
 # include "../Apps/scsp_3D_discs_cylinder.cuh"
 # include "../Apps/scsp_3D_psm_shear.cuh"
+# include "../Apps/scsp_3D_psm_shear_bubble.cuh"
 # include "../Apps/scsp_3D_rods_fluid.cuh"
 # include "../Apps/scsp_3D_rods_settling.cuh"
 # include "../Apps/scsp_3D_rods_kolmogorov.cuh"
@@ -167,6 +168,7 @@ FlowBase* FlowBase::FlowObjectFactory(string specifier)
 	if (specifier == "scsp_3D_discs_shear") return new scsp_3D_discs_shear();
 	if (specifier == "scsp_3D_discs_cylinder") return new scsp_3D_discs_cylinder();
 	if (specifier == "scsp_3D_psm_shear") return new scsp_3D_psm_shear();
+	if (specifier == "scsp_3D_psm_shear_bubble") return new scsp_3D_psm_shear_bubble();
 	if (specifier == "scsp_3D_rods_fluid") return new scsp_3D_rods_fluid();
 	if (specifier == "scsp_3D_rods_settling") return new scsp_3D_rods_settling();
 	if (specifier == "scsp_3D_rods_kolmogorov") return new scsp_3D_rods_kolmogorov();
