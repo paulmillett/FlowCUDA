@@ -26,6 +26,8 @@ private:
 	float tau;
 	float nu;
 	float shearVel;
+	float rhoL;
+	float rhoV;
 	
 	// objects:
 	class_scsp_psm_D3Q19 lbm;

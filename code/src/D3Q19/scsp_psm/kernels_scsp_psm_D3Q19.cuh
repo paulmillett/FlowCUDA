@@ -134,6 +134,10 @@ __global__ void scmp_psm_Shan_Chen_Forces_D3Q19(
 
 __device__ float psi_SC_SCMP(
 	float rho);
+
+
+__device__ float psi_Carn_Starl_SCMP(
+	float rho);
 	
 	
 __global__ void zero_sphere_forces_torques_D3Q19(

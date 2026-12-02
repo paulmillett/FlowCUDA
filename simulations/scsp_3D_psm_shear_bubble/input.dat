@@ -7,7 +7,9 @@
 	App = scsp_3D_psm_shear_bubble
 	nu = 0.166666666
 	shearRate = 0.001
-	G = -5.0
+	G = -1.0
+	rhoL = 0.91
+	rhoV = 0.04
 []
 
 
@@ -39,7 +41,7 @@
 
 [Time]
 	dt = 1.0
-	nSteps = 100
+	nSteps = 5000
 []
 
 

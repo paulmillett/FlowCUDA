@@ -942,27 +942,27 @@ __global__ void scmp_psm_Shan_Chen_Forces_D3Q19(
 		const int offst = i*19;
 		const float ws = 1.0f/18.0f;
 		const float wd = 1.0f/36.0f;
-		float p0 = psi_SC_SCMP(r[i]);
+		float p0 = psi_Carn_Starl_SCMP(r[i]);
 		
 		// neighbor psi values:
-		float p1 = psi_SC_SCMP(r[nList[offst+1]]);
-		float p2 = psi_SC_SCMP(r[nList[offst+2]]);
-		float p3 = psi_SC_SCMP(r[nList[offst+3]]);
-		float p4 = psi_SC_SCMP(r[nList[offst+4]]);
-		float p5 = psi_SC_SCMP(r[nList[offst+5]]);
-		float p6 = psi_SC_SCMP(r[nList[offst+6]]);
-		float p7 = psi_SC_SCMP(r[nList[offst+7]]);
-		float p8 = psi_SC_SCMP(r[nList[offst+8]]);
-		float p9 = psi_SC_SCMP(r[nList[offst+9]]);
-		float p10 = psi_SC_SCMP(r[nList[offst+10]]);
-		float p11 = psi_SC_SCMP(r[nList[offst+11]]);
-		float p12 = psi_SC_SCMP(r[nList[offst+12]]);
-		float p13 = psi_SC_SCMP(r[nList[offst+13]]);
-		float p14 = psi_SC_SCMP(r[nList[offst+14]]);
-		float p15 = psi_SC_SCMP(r[nList[offst+15]]);
-		float p16 = psi_SC_SCMP(r[nList[offst+16]]);
-		float p17 = psi_SC_SCMP(r[nList[offst+17]]);
-		float p18 = psi_SC_SCMP(r[nList[offst+18]]);							
+		float p1 = psi_Carn_Starl_SCMP(r[nList[offst+1]]);
+		float p2 = psi_Carn_Starl_SCMP(r[nList[offst+2]]);
+		float p3 = psi_Carn_Starl_SCMP(r[nList[offst+3]]);
+		float p4 = psi_Carn_Starl_SCMP(r[nList[offst+4]]);
+		float p5 = psi_Carn_Starl_SCMP(r[nList[offst+5]]);
+		float p6 = psi_Carn_Starl_SCMP(r[nList[offst+6]]);
+		float p7 = psi_Carn_Starl_SCMP(r[nList[offst+7]]);
+		float p8 = psi_Carn_Starl_SCMP(r[nList[offst+8]]);
+		float p9 = psi_Carn_Starl_SCMP(r[nList[offst+9]]);
+		float p10 = psi_Carn_Starl_SCMP(r[nList[offst+10]]);
+		float p11 = psi_Carn_Starl_SCMP(r[nList[offst+11]]);
+		float p12 = psi_Carn_Starl_SCMP(r[nList[offst+12]]);
+		float p13 = psi_Carn_Starl_SCMP(r[nList[offst+13]]);
+		float p14 = psi_Carn_Starl_SCMP(r[nList[offst+14]]);
+		float p15 = psi_Carn_Starl_SCMP(r[nList[offst+15]]);
+		float p16 = psi_Carn_Starl_SCMP(r[nList[offst+16]]);
+		float p17 = psi_Carn_Starl_SCMP(r[nList[offst+17]]);
+		float p18 = psi_Carn_Starl_SCMP(r[nList[offst+18]]);							
 		
 		// sum neighbor psi values times wi times ei				
 		float sumNbrPsix = ws*p1 + wd*p7 + wd*p9  + wd*p13 + wd*p15 - (ws*p2 + wd*p8  + wd*p10 + wd*p14 + wd*p16);
@@ -980,14 +980,42 @@ __global__ void scmp_psm_Shan_Chen_Forces_D3Q19(
 
 
 // --------------------------------------------------------
-// D3Q19 kernel to calculate Shan-Chen forces for a single-
-// component, multi-phase psuedopotential model
+// standard psuedo-potential for Shan-Chen model:
 // --------------------------------------------------------
 
 __device__ float psi_SC_SCMP(float rho)
 {
-	return (1.0f - expf(-rho));
+	// potential 1:
+	float rho0 = 0.8f;
+	return rho0*(1.0f - expf(-rho/rho0));
 }
+
+
+
+// --------------------------------------------------------
+// Carnahan_Starling equation of state psuedopotential
+// --------------------------------------------------------
+
+__device__ float psi_Carn_Starl_SCMP(float rho)
+{
+    // parameters:
+    const float a = 0.60f;
+    const float b = 1.19f;
+    const float T = 0.845f * (0.3773f * a / b);  // Temp (T/Tc = 0.76)
+    const float G = -1.0f;
+
+    // pressure EOS:
+    float br4 = 0.25f * b * rho;
+    float ombr4 = 1.0f - br4;
+    float pres = rho * T * (1.0f + br4 + br4*br4 - br4*br4*br4)/(ombr4*ombr4*ombr4) - a*rho*rho;
+
+    // pseudopotential:
+    const float cs2 = 1.0f / 3.0f;
+    float arg = 2.0f * (pres - cs2 * rho) / (cs2 * G);
+    return sqrtf(fmaxf(arg, 0.0f)); // fmaxf prevents NaN on transient overshoots
+}
+
+
 
 
 

@@ -50,6 +50,8 @@ scsp_3D_psm_shear_bubble::scsp_3D_psm_shear_bubble() : lbm()
 	nu = inputParams("LBM/nu",0.1666666);
 	float shearRate = inputParams("LBM/shearRate",0.0);
 	shearVel = shearRate*float(Nz-1)/2.0;
+	rhoL = inputParams("LBM/rhoL",1.05);
+	rhoV = inputParams("LBM/rhoV",0.05);
 	
 	cout << "Shear wall velocity = " << shearVel << endl;	
 	
@@ -128,34 +130,36 @@ void scsp_3D_psm_shear_bubble::initSystem()
 	// ----------------------------------------------			
 	// initialize macros: 
 	// ----------------------------------------------
-	
+		
 	for (int i=0; i<nVoxels; i++) {
 		lbm.setU(i,0.0);
 		lbm.setV(i,0.0);
 		lbm.setW(i,0.0);
-		lbm.setR(i,1.0);		
+		lbm.setR(i,rhoL);		
 	}
 	
 	// ----------------------------------------------			
 	// initialize bubble: 
 	// ----------------------------------------------
-		
+	
+	
 	for (int k=0; k<Nz; k++) {
 		for (int j=0; j<Ny; j++) {
 			for (int i=0; i<Nx; i++) {		
 				int ndx = k*Nx*Ny + j*Nx + i;
-				float dx = float(i) - 45.0;
+				float dx = float(i) - 25.0;
 				float dy = float(j) - 31.5;
 				float dz = float(k) - 15.0;
 				float dr = sqrt(dx*dx + dy*dy + dz*dz);
-				if (dr < 8.0) lbm.setR(ndx,0.07);
+				if (dr < 8.0) lbm.setR(ndx,rhoV);
 				if (dr >= 8.0 && dr < 10.0) {
-					float rinter = 0.07 + (1.0-0.07)/(2.0)*(dr-8.0);
+					float rinter = rhoV + (rhoL-rhoV)/(2.0)*(dr-8.0);
 					lbm.setR(ndx,rinter);
 				}
 			}
 		}
 	}
+	
 		
 	/*
 	for (int k=0; k<Nz; k++) {
@@ -166,9 +170,9 @@ void scsp_3D_psm_shear_bubble::initSystem()
 				float dy = float(j) - 31.5;
 				float dz = float(k) - 15.0;
 				float dr = sqrt(dz*dz);
-				if (dr < 8.0) lbm.setR(ndx,0.02);
+				if (dr < 8.0) lbm.setR(ndx,rhoV);
 				if (dr >= 8.0 && dr < 10.0) {
-					float rinter = 0.02 + (1.0-0.02)/(2.0)*(dr-8.0);
+					float rinter = rhoV + (rhoL-rhoV)/(2.0)*(dr-8.0);
 					lbm.setR(ndx,rinter);
 				}
 			}
@@ -185,7 +189,7 @@ void scsp_3D_psm_shear_bubble::initSystem()
 	// ----------------------------------------------			
 	// initialize spheres: 
 	// ----------------------------------------------
-	
+		
 	float prad = inputParams("Particles/radius",3.0f);	
 	
 	lbm.set_sphere_position(0,25.0,31.5,33.5); 
@@ -195,7 +199,7 @@ void scsp_3D_psm_shear_bubble::initSystem()
 	lbm.set_sphere_position(1,40.0,31.5,29.0); 
 	lbm.set_sphere_radius(1,prad);
 	lbm.zero_sphere_forces_velocities(1);	
-	
+		
 	// ----------------------------------------------
 	// build the binMap array for neighbor lists: 
 	// ----------------------------------------------
