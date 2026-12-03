@@ -24,6 +24,7 @@ private:
 	float nu;
 	float dt;
 	float G;
+	float rhoSphere;
 	bool forceFlag;
 	float3 Box;
 	int3 pbcFlag;
@@ -94,6 +95,7 @@ public:
 	void stream_collide_save(int,int);
 	void stream_collide_save_forcing(int,int);
 	void scmp_Shan_Chen_Forces(int,int);
+	void scmp_Shan_Chen_Combined_Forces(int,int);
 	void set_boundary_shear_velocity(float,float,int,int);
 	void set_boundary_slit_velocity(float,int,int);
 	void set_channel_wall_velocity(float,int,int);

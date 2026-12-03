@@ -53,6 +53,7 @@ class_scsp_psm_D3Q19::class_scsp_psm_D3Q19()
 	nu = inputParams("LBM/nu",0.1666666);
 	dt = inputParams("Time/dt",1.0);
 	G = inputParams("LBM/G",0.0);
+	rhoSphere = inputParams("LBM/rhoSphere",0.5);
 	forceFlag = false;
 	
 	// particle data:
@@ -449,6 +450,7 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_shear(float shearVel, int nBlocks, int
 	
 	// map particles to the LBM lattice:
 	map_particles_to_lattice(nBlocks,nThreads);
+	cudaDeviceSynchronize();
 	
 	// update fluid:
 	stream_collide_save(nBlocks,nThreads);
@@ -478,9 +480,10 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_scmp_shear(float shearVel, int nBlocks
 	
 	// map particles to the LBM lattice:
 	map_particles_to_lattice(nBlocks,nThreads);
+	cudaDeviceSynchronize();
 	
 	// update fluid with scmp algorithm:
-	scmp_Shan_Chen_Forces(nBlocks,nThreads);
+	scmp_Shan_Chen_Combined_Forces(nBlocks,nThreads);
 	stream_collide_save_forcing(nBlocks,nThreads);
 	set_boundary_shear_velocity(-shearVel,shearVel,nBlocks,nThreads);
 	
@@ -588,6 +591,19 @@ void class_scsp_psm_D3Q19::scmp_Shan_Chen_Forces(int nBlocks, int nThreads)
 	if (!forceFlag) cout << "Warning: LBM force arrays have not been initialized" << endl;
 	scmp_psm_Shan_Chen_Forces_D3Q19 
 	<<<nBlocks,nThreads>>> (f1,r,Fx,Fy,Fz,nList,nVoxels,G);
+}
+
+
+
+// --------------------------------------------------------
+// Call to "scmp_psm_Shan_Chen_Combined_Forces_D3Q19" kernel:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::scmp_Shan_Chen_Combined_Forces(int nBlocks, int nThreads)
+{
+	if (!forceFlag) cout << "Warning: LBM force arrays have not been initialized" << endl;
+	scmp_psm_Shan_Chen_Combined_Forces_D3Q19 
+	<<<nBlocks,nThreads>>> (f1,r,Fx,Fy,Fz,eps,pID,nList,spheres,Nx,Ny,Nz,nVoxels,rhoSphere,G,Box,pbcFlag);
 }
 
 

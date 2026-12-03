@@ -1017,6 +1017,142 @@ __device__ float psi_Carn_Starl_SCMP(float rho)
 
 
 
+// --------------------------------------------------------
+// D3Q19 kernel to calculate Shan-Chen fluid-fluid and 
+// fluid-solid (particle wetting) forces altogether 
+// for a single-component, multi-phase psuedopotential model
+// --------------------------------------------------------
+
+__global__ void scmp_psm_Shan_Chen_Combined_Forces_D3Q19(
+	float* f1,
+	float* r,
+	float* Fx,
+	float* Fy,
+	float* Fz,
+    float* eps,
+    int* pID,
+	int* nList,
+	sphere* spheres,
+	int Nx,
+	int Ny,
+	int Nz,
+	int nVoxels,
+	float rhoSphere,
+	float G,
+	float3 Box,
+	int3 pbcFlag)
+{
+    // -----------------------------------------------
+    // define voxel:
+    // -----------------------------------------------
+	
+	int i = blockIdx.x*blockDim.x + threadIdx.x;	
+	
+	if (i < nVoxels) {		
+		
+		// return if inside a solid particle:
+		const float eps0 = eps[i];
+		if (eps0 >= 1.0f) return; // Skip interior solid nodes
+		
+		// precompute solid potential once per thread
+		const float psiSphere = psi_Carn_Starl_SCMP(rhoSphere);
+				
+		// local voxel info:
+		const int offst = i*19;
+		const float ws = 1.0f/18.0f;
+		const float wd = 1.0f/36.0f;
+		const float p0 = (1.0f - eps0) * psi_Carn_Starl_SCMP(r[i]);
+		
+		// lattice information
+		const float w[19] = {0.0f, ws, ws, ws, ws, ws, ws, wd, wd, wd, wd, wd, wd, wd, wd, wd, wd, wd, wd};				
+		const float cx[19] = {0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  0.0f,  0.0f,  1.0f, -1.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f,  1.0f, -1.0f,  0.0f,  0.0f};
+		const float cy[19] = {0.0f,  0.0f,  0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f, -1.0f,  1.0f,  0.0f,  0.0f,  1.0f, -1.0f};
+		const float cz[19] = {0.0f,  0.0f,  0.0f,  0.0f,  0.0f,  1.0f, -1.0f,  0.0f,  0.0f,  1.0f, -1.0f,  1.0f, -1.0f,  0.0f,  0.0f, -1.0f,  1.0f, -1.0f,  1.0f};
+		
+		// values for sum of neighboring potential values:
+		float sumNbrPsix = 0.0f;
+		float sumNbrPsiy = 0.0f;
+		float sumNbrPsiz = 0.0f;
+		
+		// loop over neighbors:
+		for (int q = 1; q < 19; q++) {
+				
+			// neighbor node ID and eps value
+			int nb = nList[offst+q];
+			float eps_nb = eps[nb];
+			
+			// neighbor potential (weighted combination of fluid and solid)
+			float psi_fluid_nb = (1.0f - eps_nb) * psi_Carn_Starl_SCMP(r[nb]);
+			float psi_solid_nb = eps_nb * psiSphere;
+			float p_nb = psi_fluid_nb + psi_solid_nb;
+			
+			// sum values
+			sumNbrPsix += w[q] * p_nb * cx[q];
+			sumNbrPsiy += w[q] * p_nb * cy[q];
+			sumNbrPsiz += w[q] * p_nb * cz[q];
+			
+			// apply equal-and-opposite capillary force & torque to mobile sphere
+			if (eps_nb > 0.0f) {
+				
+				// neighboring sphere ID:
+				int sid = pID[nb];
+				
+				// calculate force and torque:
+				if (sid >= 0) {
+					
+					// force on fluid from solid neighbor:
+					float fwx = -p0 * G * w[q] * psi_solid_nb * cx[q];
+					float fwy = -p0 * G * w[q] * psi_solid_nb * cy[q];
+					float fwz = -p0 * G * w[q] * psi_solid_nb * cz[q];
+
+					// equal-and-opposite reaction force on sphere:
+					float fsx = -fwx;
+					float fsy = -fwy;
+					float fsz = -fwz;
+
+					// neighbor node position relative to sphere center (for torque)
+					int nx = nb % Nx;
+					int ny = (nb / Nx) % Ny;
+					int nz = nb / (Nx * Ny);		           
+					
+					sphere sp = spheres[sid];
+					float rx = (float)nx - sp.r.x;
+					float ry = (float)ny - sp.r.y;
+					float rz = (float)nz - sp.r.z;
+
+					rx -= roundf(rx / Box.x) * Box.x * pbcFlag.x;
+					ry -= roundf(ry / Box.y) * Box.y * pbcFlag.y;
+					rz -= roundf(rz / Box.z) * Box.z * pbcFlag.z;
+					
+					// add up force					
+					atomicAdd(&spheres[sid].f.x, fsx);
+					atomicAdd(&spheres[sid].f.y, fsy);
+					atomicAdd(&spheres[sid].f.z, fsz);
+					
+					// add up torque
+					atomicAdd(&spheres[sid].t.x, ry * fsz - rz * fsy);
+					atomicAdd(&spheres[sid].t.y, rz * fsx - rx * fsz);
+					atomicAdd(&spheres[sid].t.z, rx * fsy - ry * fsx);
+				}
+				
+			}
+			
+		}
+			
+		// apply fluid forces to fluid force arrays:
+		Fx[i] += -p0 * G * sumNbrPsix;
+		Fy[i] += -p0 * G * sumNbrPsiy;
+		Fz[i] += -p0 * G * sumNbrPsiz;	
+		        
+	}	
+		
+}
+
+
+
+
+
+
 
 
 
@@ -1029,6 +1165,8 @@ __device__ float psi_Carn_Starl_SCMP(float rho)
 // ******************************************************************************
 //	Rigid sphere dynamics...
 // ******************************************************************************
+
+
 
 
 
