@@ -1,0 +1,56 @@
+[GPU]
+	nThreads = 512
+[]
+
+
+[LBM]
+	App = scsp_3D_psm_bubble_slit
+	nu = 0.166666666
+	Re = 4.0
+	G = -1.0
+	rhoL = 0.91
+	rhoV = 0.04
+	rhoSphere = 0.5
+[]
+
+
+[Particles]
+	nSpheres = 10
+	radius = 5.0
+	sizeBins = 16.0
+	binMax = 20	
+	kN = 0.1
+	kT = 0.1
+	cN = 0.1
+	cT = 0.1
+	muFric = 0.5
+	lubforceMax = 10.0
+[]
+
+
+[Lattice]
+	D = 3
+	Q = 19
+	source = box
+	nVoxels = 524288
+	Nx = 128
+	Ny = 64
+	Nz = 64
+	numIolets = 0
+[]
+
+
+[Time]
+	dt = 1.0
+	nSteps = 50000
+[]
+
+
+[Output]
+	nOutputs = 10
+	format = structured
+	fName = macros
+	iskip = 1
+	jskip = 1
+	kskip = 1 
+[]

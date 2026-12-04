@@ -24,6 +24,8 @@ private:
 	float nu;
 	float dt;
 	float G;
+	float rhoL;
+	float rhoV;
 	float rhoSphere;
 	bool forceFlag;
 	float3 Box;
@@ -86,9 +88,15 @@ public:
 	float getR(int);
 	void set_sphere_position(int,float,float,float);
 	void set_sphere_radius(int,float);
+	void set_all_sphere_radii_uniform(float);
 	void zero_sphere_forces_velocities(int);
+	void zero_all_sphere_forces_velocities();
+	void randomize_spheres(float,float);
+	void adjust_fluid_density_inside_spheres();
+	float calc_separation_pbc(float3,float3);
 	void stepPSM_verlet_shear(float,int,int);
 	void stepPSM_verlet_scmp_shear(float,int,int);
+	void stepPSM_verlet_scmp_slit(float,int,int);
 	void initial_equilibrium(int,int);
 	void map_particles_to_lattice(int,int);
 	void zero_sphere_forces_torques(int,int);

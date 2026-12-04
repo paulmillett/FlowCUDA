@@ -53,6 +53,8 @@ class_scsp_psm_D3Q19::class_scsp_psm_D3Q19()
 	nu = inputParams("LBM/nu",0.1666666);
 	dt = inputParams("Time/dt",1.0);
 	G = inputParams("LBM/G",0.0);
+	rhoL = inputParams("LBM/rhoL",1.00);
+	rhoV = inputParams("LBM/rhoV",0.05);
 	rhoSphere = inputParams("LBM/rhoSphere",0.5);
 	forceFlag = false;
 	
@@ -412,8 +414,18 @@ void class_scsp_psm_D3Q19::set_sphere_radius(int i, float r)
 {
 	spheresH[i].rad = r;
 	spheresH[i].vol = 4.0f*M_PI*r*r*r/3.0f;
-	spheresH[i].mass = spheresH[i].vol;              // assume density = 1 (matched with fluid)
+	spheresH[i].mass = rhoL*spheresH[i].vol;         // assume density = liquid density
 	spheresH[i].I = 2.0f*spheresH[i].mass*r*r/5.0f;  // moment of inertia
+}
+
+void class_scsp_psm_D3Q19::set_all_sphere_radii_uniform(float r)
+{
+	for (int i=0; i<nSpheres; i++) {
+		spheresH[i].rad = r;
+		spheresH[i].vol = 4.0f*M_PI*r*r*r/3.0f;
+		spheresH[i].mass = rhoL*spheresH[i].vol;         // assume density = liquid density
+		spheresH[i].I = 2.0f*spheresH[i].mass*r*r/5.0f;  // moment of inertia
+	}	
 }
 
 void class_scsp_psm_D3Q19::zero_sphere_forces_velocities(int i)
@@ -424,6 +436,129 @@ void class_scsp_psm_D3Q19::zero_sphere_forces_velocities(int i)
 	spheresH[i].L = make_float3(0.0f);
 	spheresH[i].w = make_float3(0.0f);	
 }
+
+void class_scsp_psm_D3Q19::zero_all_sphere_forces_velocities()
+{
+	for (int i=0; i<nSpheres; i++) {
+		spheresH[i].f = make_float3(0.0f);
+		spheresH[i].v = make_float3(0.0f);
+		spheresH[i].t = make_float3(0.0f);
+		spheresH[i].L = make_float3(0.0f);
+		spheresH[i].w = make_float3(0.0f);	
+	}	
+}
+
+
+
+// --------------------------------------------------------
+// Set spheres' positions:
+// --------------------------------------------------------
+
+
+
+void class_scsp_psm_D3Q19::randomize_spheres(float sepMin, float sepWall)
+{	
+	// randomly position spheres, without overlapping previous spheres:
+	float3* sphereCOM = (float3*)malloc(nSpheres*sizeof(float3));
+	
+	for (int i=0; i<nSpheres; i++) {
+		
+		sphereCOM[i] = make_float3(0.0);
+		float3 shift = make_float3(0.0);		
+		bool tooClose = true;
+		
+		while (tooClose) {
+			
+			// reset tooClose to false
+			tooClose = false;
+			
+			// get random position
+			shift.x = (float)rand()/RAND_MAX*Box.x;
+			shift.y = (float)rand()/RAND_MAX*Box.y;
+			shift.z = sepWall + (float)rand()/RAND_MAX*(Box.z-2.0*sepWall);
+			
+			// check with other spheres
+			for (int j=0; j<i; j++) {
+				float sep = calc_separation_pbc(shift,sphereCOM[j]);
+				sep -= (spheresH[i].rad + spheresH[j].rad);
+                if (sep < sepMin) 
+                {
+                    tooClose = true;
+                    break;
+                }
+			}			
+		}
+		
+		sphereCOM[i] = shift;		
+		spheresH[i].r = shift;
+		
+	}	
+}
+
+
+
+void class_scsp_psm_D3Q19::adjust_fluid_density_inside_spheres()
+{	
+	
+	const float delta = 0.5f;   // interface half-width
+	
+	// loop over lattice:
+	for (int i=0; i<Nx; i++) {
+		for (int j=0; j<Ny; j++) {
+			for (int k=0; k<Nz; k++) {				
+				int ndx = k*Nx*Ny + j*Nx + i;
+				float3 r_voxel = make_float3(float(i), float(j), float(k));
+				float rho_current = rH[ndx];
+				
+				// loop over spheres:
+				for (int s=0; s<nSpheres; s++) {
+			
+					// distance between lattice site and sphere coords
+		            sphere p = spheresH[s];
+					float3 dr = r_voxel - p.r;
+						
+					// correct for PBC's
+					dr -= roundf(dr/Box)*Box*pbcFlag;			
+					float dist = length(dr);
+			
+					// if lattice site is inside sphere, adjust rho accordingly:			
+					if (dist <= p.rad - delta) {
+						setR(ndx,rhoSphere);
+					}
+					else if (dist <= p.rad + delta) {
+						float eps = 0.5f*(1.0f - (dist - p.rad)/delta);
+						float rho = eps*rhoSphere + (1.0-eps)*rho_current;
+						setR(ndx,rho);
+					}
+				}
+			}
+		}
+	}
+	
+}
+
+
+
+// --------------------------------------------------------
+// calculate separation distance using PBCs:
+// --------------------------------------------------------
+
+float class_scsp_psm_D3Q19::calc_separation_pbc(float3 r1, float3 r2)
+{
+	float3 dr = r1 - r2;
+	dr -= roundf(dr/Box)*Box;
+	return length(dr);
+}
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -486,6 +621,40 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_scmp_shear(float shearVel, int nBlocks
 	scmp_Shan_Chen_Combined_Forces(nBlocks,nThreads);
 	stream_collide_save_forcing(nBlocks,nThreads);
 	set_boundary_shear_velocity(-shearVel,shearVel,nBlocks,nThreads);
+	
+	// second velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_2(nBlocks,nThreads);
+	
+}
+
+
+
+void class_scsp_psm_D3Q19::stepPSM_verlet_scmp_slit(float bodyForx, int nBlocks, int nThreads)
+{
+	
+	// first velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_1(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// zero forces for both LBM and spheres:
+	zero_forces(nBlocks,nThreads);
+	zero_sphere_forces_torques(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// particle-particle interactions:
+	radix_sphere_interactions_with_friction(nBlocks,nThreads);
+	
+	// map particles to the LBM lattice:
+	map_particles_to_lattice(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// update fluid with scmp algorithm:
+	add_body_force(bodyForx,0.0,0.0,nBlocks,nThreads);
+	scmp_Shan_Chen_Combined_Forces(nBlocks,nThreads);
+	stream_collide_save_forcing(nBlocks,nThreads);
+	
+	// set wall boundary velocity to zero (also necessary to keep the fluid in contact with wall)
+	set_boundary_shear_velocity(0.000,0.000,nBlocks,nThreads);
 	
 	// second velocity-Verlet half-step for the spheres:
 	update_spheres_verlet_2(nBlocks,nThreads);
@@ -630,7 +799,7 @@ void class_scsp_psm_D3Q19::set_boundary_shear_velocity(float uBot, float uTop, i
 void class_scsp_psm_D3Q19::update_spheres_verlet_1(int nBlocks, int nThreads)
 {
 	update_sphere_position_orientation_verlet_1_D3Q19 
-	<<<nBlocks,nThreads>>> (spheres,dt,nSpheres);
+	<<<nBlocks,nThreads>>> (spheres,dt,Box,pbcFlag,nSpheres);
 }
 
 
@@ -794,16 +963,14 @@ void class_scsp_psm_D3Q19::zero_forces(int nBlocks, int nThreads)
 
 
 // --------------------------------------------------------
-// Call to "scsp_add_body_forces_D3Q19" kernel:
+// Call to "scsp_psm_add_body_force_D3Q19" kernel:
 // --------------------------------------------------------
 
 void class_scsp_psm_D3Q19::add_body_force(float bx, float by, float bz, int nBlocks, int nThreads)
 {
-	/*
 	if (!forceFlag) cout << "Warning: LBM force arrays have not been initialized" << endl;
-	scsp_add_body_force_D3Q19 
+	scsp_psm_add_body_force_D3Q19 
 	<<<nBlocks,nThreads>>> (bx,by,bz,Fx,Fy,Fz,nVoxels);
-	*/
 }
 
 

@@ -168,6 +168,30 @@ __global__ void scsp_psm_set_boundary_shear_velocity_D3Q19(
 
 
 // --------------------------------------------------------
+// D3Q19 add body force to fluid nodes:
+// --------------------------------------------------------
+
+__global__ void scsp_psm_add_body_force_D3Q19(
+	float bx,
+	float by,
+	float bz,
+	float* fx,
+	float* fy,
+	float* fz,
+	int nVoxels)
+{
+	// define current voxel:
+	int i = blockIdx.x*blockDim.x + threadIdx.x;	
+	if (i < nVoxels) {	
+		fx[i] += bx;
+		fy[i] += by;
+		fz[i] += bz;
+	}
+}
+
+
+
+// --------------------------------------------------------
 // D3Q19 kernel to set shear velocities at the y=0 and
 // y=Ny-1 boundaries.  The shear direction is the x-dir.
 // NOTE: This should be called AFTER the collide-streaming
@@ -1209,6 +1233,8 @@ __global__ void zero_sphere_forces_torques_D3Q19(
 __global__ void update_sphere_position_orientation_verlet_1_D3Q19(
 	sphere* spheres,
 	float dt,
+	float3 Box,
+	int3 pbcFlag,
 	int nSpheres)
 {
 	// define sphere:
@@ -1217,6 +1243,7 @@ __global__ void update_sphere_position_orientation_verlet_1_D3Q19(
 		float3 accel = spheres[i].f/spheres[i].mass;
 		float3 angac = spheres[i].t/spheres[i].I;		
 		spheres[i].r += spheres[i].v*dt + 0.5f*dt*dt*accel;
+		spheres[i].r -= floorf(spheres[i].r/Box)*Box*pbcFlag;  // PBC's
 		spheres[i].v += 0.5f*dt*accel;
 		spheres[i].w += 0.5f*dt*angac;
 	}
