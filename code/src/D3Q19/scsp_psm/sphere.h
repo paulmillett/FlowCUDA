@@ -21,7 +21,9 @@ struct sphere {
 	float3 t;        // torque
 	float3 L;        // angular momentum
 	float3 w;        // angular velocity
+	float3 wallContactHist;  // wall contact history
 	quaternion q;    // quaternion (orientation vector)
+	
 };
 
 

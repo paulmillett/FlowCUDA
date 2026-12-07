@@ -89,6 +89,7 @@ public:
 	void set_sphere_position(int,float,float,float);
 	void set_sphere_radius(int,float);
 	void set_all_sphere_radii_uniform(float);
+	void set_all_sphere_radii_gaussian(float,float);
 	void zero_sphere_forces_velocities(int);
 	void zero_all_sphere_forces_velocities();
 	void randomize_spheres(float,float);

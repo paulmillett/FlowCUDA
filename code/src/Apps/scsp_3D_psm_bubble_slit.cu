@@ -198,9 +198,10 @@ void scsp_3D_psm_bubble_slit::initSystem()
 		
 	float prad = inputParams("Particles/radius",3.0f);	
 			
-	lbm.set_all_sphere_radii_uniform(prad);
+	//lbm.set_all_sphere_radii_uniform(prad);
+	lbm.set_all_sphere_radii_gaussian(prad,1.0);
 	lbm.zero_all_sphere_forces_velocities();
-	lbm.randomize_spheres(2.0*prad+1.5,prad+2.0);
+	lbm.randomize_spheres(1.5,prad+2.0);
 	lbm.adjust_fluid_density_inside_spheres();
 			
 	// ----------------------------------------------

@@ -189,6 +189,14 @@ __global__ void update_sphere_position_orientation_verlet_2_D3Q19(
 	int);
 
 
+__global__ void sphere_wall_forces_zdir_PSM(
+	sphere*,
+	contact,
+	float,
+	int,
+	float3);
+		
+
 __global__ void sphere_interactions_with_friction_radix_PSM(
 	sphere*,
 	radixdata_psm,
@@ -203,8 +211,25 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 	const int,
 	const contact,
 	sphere*,
+	radixdata_psm,
 	float3,
 	int3);		
+
+
+__device__ inline int find_or_alloc_contact_slot(
+	const int,
+	const int,
+	const int,
+	const int* __restrict__,
+	int* __restrict__);
+
+
+__global__ void cleanup_separated_sphere_contacts_PSM(
+	const sphere* __restrict__,
+	radixdata_psm,
+	const int,
+	const float3,
+	const int3);
 
 
 __global__ void build_radix_cellMap_PSM(

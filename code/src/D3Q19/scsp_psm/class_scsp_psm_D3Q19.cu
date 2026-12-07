@@ -7,6 +7,7 @@
 # include <string>
 # include <sstream>
 # include <stdlib.h>
+# include <random>
 # include <thrust/device_ptr.h>
 # include <thrust/sort.h>
 # include <thrust/gather.h>
@@ -74,6 +75,7 @@ class_scsp_psm_D3Q19::class_scsp_psm_D3Q19()
 		// radix-sort data
 		radix.sizeCells = inputParams("Particles/sizeBins",2.0);
 		radix.cellMax = inputParams("Particles/binMax",1);
+		radix.maxContactNbrs = inputParams("Particles/maxContactNbrs",10);
 		radix.numCells.x = int(floor(Nx/radix.sizeCells));
 	    radix.numCells.y = int(floor(Ny/radix.sizeCells));
 	    radix.numCells.z = int(floor(Nz/radix.sizeCells));
@@ -133,6 +135,13 @@ void class_scsp_psm_D3Q19::allocate()
 		cudaMalloc((void **) &radix.cellEnd, radix.nCells*sizeof(int));		
 		cudaMalloc((void **) &radix.cellMap, radix.nCells*26*sizeof(int));
 		cudaMalloc((void **) &radix.newParticleIndices, nSpheres*sizeof(int));
+		const int nContactSlots = nSpheres * radix.maxContactNbrs;
+		cudaMalloc((void **) &radix.contactPartnerID, nContactSlots*sizeof(int));
+		cudaMalloc((void **) &radix.contactDeltaT, nContactSlots*sizeof(float3));
+		// initialize contactPartnerID and contactDeltaT arrays using thrust
+		thrust::device_ptr<int> th_partners(radix.contactPartnerID);
+		thrust::fill(th_partners, th_partners + nContactSlots, -1);
+		cudaMemset(radix.contactDeltaT, 0, nContactSlots*sizeof(float3));
 	}
 }
 
@@ -196,6 +205,8 @@ void class_scsp_psm_D3Q19::deallocate()
 		cudaFree(radix.cellEnd);
 		cudaFree(radix.cellMap);
 		cudaFree(radix.newParticleIndices);
+		cudaFree(radix.contactPartnerID);
+		cudaFree(radix.contactDeltaT);
 	}		
 }
 
@@ -416,16 +427,7 @@ void class_scsp_psm_D3Q19::set_sphere_radius(int i, float r)
 	spheresH[i].vol = 4.0f*M_PI*r*r*r/3.0f;
 	spheresH[i].mass = rhoL*spheresH[i].vol;         // assume density = liquid density
 	spheresH[i].I = 2.0f*spheresH[i].mass*r*r/5.0f;  // moment of inertia
-}
-
-void class_scsp_psm_D3Q19::set_all_sphere_radii_uniform(float r)
-{
-	for (int i=0; i<nSpheres; i++) {
-		spheresH[i].rad = r;
-		spheresH[i].vol = 4.0f*M_PI*r*r*r/3.0f;
-		spheresH[i].mass = rhoL*spheresH[i].vol;         // assume density = liquid density
-		spheresH[i].I = 2.0f*spheresH[i].mass*r*r/5.0f;  // moment of inertia
-	}	
+	spheresH[i].wallContactHist = make_float3(0.0f); // initialize wall contact history
 }
 
 void class_scsp_psm_D3Q19::zero_sphere_forces_velocities(int i)
@@ -448,11 +450,56 @@ void class_scsp_psm_D3Q19::zero_all_sphere_forces_velocities()
 	}	
 }
 
+void class_scsp_psm_D3Q19::set_all_sphere_radii_uniform(float r)
+{
+	for (int i=0; i<nSpheres; i++) {
+		spheresH[i].rad = r;
+		spheresH[i].vol = 4.0f*M_PI*r*r*r/3.0f;
+		spheresH[i].mass = rhoL*spheresH[i].vol;         // assume density = liquid density
+		spheresH[i].I = 2.0f*spheresH[i].mass*r*r/5.0f;  // moment of inertia
+		spheresH[i].wallContactHist = make_float3(0.0f); // initialize wall contact history
+	}	
+}
+
+void class_scsp_psm_D3Q19::set_all_sphere_radii_gaussian(float r, float stddevR)
+{
+	// output file:
+	ofstream outfile;
+	std::stringstream filenamecombine;
+	filenamecombine << "vtkoutput/" << "distribution_Radii.dat";
+	string filename = filenamecombine.str();
+	outfile.open(filename.c_str(), ios::out | ios::app);
+	// random number generator:
+	std::default_random_engine generator;
+	std::normal_distribution<double> distribution(r,stddevR);
+	// loop over cells:
+	for (int i=0; i<nSpheres; i++) {
+		float r_i = distribution(generator);
+		set_sphere_radius(i,r_i);
+		outfile << fixed << setprecision(5) << r_i << endl;
+	}
+	outfile.close();
+}
+
+
+
+
+
+
+
 
 
 // --------------------------------------------------------
 // Set spheres' positions:
 // --------------------------------------------------------
+
+
+
+
+
+
+
+
 
 
 
@@ -847,7 +894,7 @@ void class_scsp_psm_D3Q19::radix_sphere_interactions_with_friction(int nBlocks, 
 		<<<nBlocks,nThreads>>> (spheres,radix,nSpheres);
 		cudaDeviceSynchronize();
 		
-		// sort bead indices by their updated cell hash
+		// sort sphere indices by their updated cell hash
 	    thrust::device_ptr<int> th_hashes_ptr(radix.particleCellIDs);
 	    thrust::device_ptr<int> th_indices_ptr(radix.particleIndices);    
 	    thrust::sort_by_key(th_hashes_ptr, th_hashes_ptr + nSpheres, th_indices_ptr);
@@ -866,7 +913,15 @@ void class_scsp_psm_D3Q19::radix_sphere_interactions_with_friction(int nBlocks, 
 		// calculate pairwise sphere forces		
 		sphere_interactions_with_friction_radix_PSM
 		<<<nBlocks,nThreads>>> (spheres,radix,dem,nSpheres,Box,pbcFlag);
+		cudaDeviceSynchronize();
+		
+		// clear contact slots for sphere pairs that have separated
+		cleanup_separated_sphere_contacts_PSM
+		<<<nBlocks,nThreads>>> (spheres,radix,nSpheres,Box,pbcFlag);
+		cudaDeviceSynchronize();
+		
 	}	
+	
 }
 
 

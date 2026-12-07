@@ -1202,6 +1202,8 @@ __global__ void scmp_psm_Shan_Chen_Combined_Forces_D3Q19(
 
 
 
+
+
 // --------------------------------------------------------
 // kernel to zero sphere forces & torques:
 // --------------------------------------------------------
@@ -1406,6 +1408,141 @@ __global__ void computeForcesKernel(
 
 
 // --------------------------------------------------------
+// IBM3D kernel to calculate sphere-wall interactions:
+// --------------------------------------------------------
+
+__global__ void sphere_wall_forces_zdir_PSM(
+	sphere* spheres,
+	contact dem,
+	float dt,
+	int nSpheres,
+	float3 Box)
+{
+	// define sphere:
+	int i = blockIdx.x*blockDim.x + threadIdx.x;
+	if (i < nSpheres) {
+
+		// sphere parameters:
+		const float zi = spheres[i].r.z;
+		const float Ri = spheres[i].rad;
+
+		// parameters from DEM struct:
+		const float kN = dem.kN;
+		const float kT = dem.kT;
+		const float cN = dem.cN;
+		const float cT = dem.cT;
+		const float muFric = dem.muFric;
+
+		// wall parameters:
+		const float zBot = 1.0f;
+		const float zTop = Box.z - 1.0f;
+		bool inContact = false;
+
+		// -------------------------------------
+		// bottom wall (at z = 1.0):
+		// -------------------------------------
+
+		if ((zi - Ri) < zBot) {
+			
+			inContact = true;
+
+			// unit normal pointing from bottom wall into domain (+z)
+			const float3 uij = make_float3(0.0f, 0.0f, 1.0f);
+
+			// geometry & contact point velocity (stationary wall => v_wall = 0)
+			const float overlap = zBot - (zi - Ri);
+			const float3 rc_i = -Ri * uij;
+			const float3 vij = spheres[i].v + cross(spheres[i].w, rc_i);
+			const float uNormij = dot(uij, vij);
+
+			// normal force (linear spring-damper model)
+			float forceN_elastic = kN * overlap;
+			float forceN_damping = cN * uNormij;
+			float forceN = forceN_elastic + forceN_damping;
+			if (forceN < 0.0f) forceN = 0.0f;
+			spheres[i].f += forceN * uij;
+
+			// tangential displacement history & spring-damper friction
+			float3 uTij = vij - uNormij * uij;
+			float3 delta_t = spheres[i].wallContactHist + uTij * dt;
+			delta_t = delta_t - dot(delta_t, uij) * uij;
+			float3 forceT = -kT * delta_t - cT * uTij;
+
+			// Coulomb friction limit check
+			float max_friction = muFric * forceN;
+			float forceTmag = length(forceT);
+			if (forceTmag > max_friction && forceTmag > 1e-12f) {
+				forceT = (forceT / forceTmag) * max_friction;
+				if (kT > 0.0f) {
+					delta_t = (-forceT - cT * uTij) / kT;
+				}
+			}
+			
+			// add forces and torques to sphere:
+			spheres[i].wallContactHist = delta_t;
+			spheres[i].f += forceT;
+			spheres[i].t += cross(rc_i, forceT);
+			
+		}
+
+		// -------------------------------------
+		// top wall (at z = Box.z - 1.0):
+		// -------------------------------------
+
+		if ((zi + Ri) > zTop) {
+			
+			inContact = true;
+
+			// unit normal pointing from top wall into domain (-z)
+			const float3 uij = make_float3(0.0f, 0.0f, -1.0f);
+
+			// geometry & contact point velocity (stationary wall => v_wall = 0)
+			const float overlap = (zi + Ri) - zTop;
+			const float3 rc_i = -Ri * uij;
+			const float3 vij = spheres[i].v + cross(spheres[i].w, rc_i);
+			const float uNormij = dot(uij, vij);
+
+			// normal force (linear spring-damper model)
+			float forceN_elastic = kN * overlap;
+			float forceN_damping = cN * uNormij;
+			float forceN = forceN_elastic + forceN_damping;
+			if (forceN < 0.0f) forceN = 0.0f;
+			spheres[i].f += forceN * uij;
+
+			// tangential displacement history & spring-damper friction
+			float3 uTij = vij - uNormij * uij;
+			float3 delta_t = spheres[i].wallContactHist + uTij * dt;
+			delta_t = delta_t - dot(delta_t, uij) * uij;
+			float3 forceT = -kT * delta_t - cT * uTij;
+
+			// Coulomb friction limit check
+			float max_friction = muFric * forceN;
+			float forceTmag = length(forceT);
+			if (forceTmag > max_friction && forceTmag > 1e-12f) {
+				forceT = (forceT / forceTmag) * max_friction;
+				if (kT > 0.0f) {
+					delta_t = (-forceT - cT * uTij) / kT;
+				}
+			}
+			
+			// add forces and torques to sphere:
+			spheres[i].wallContactHist = delta_t;
+			spheres[i].f += forceT;
+			spheres[i].t += cross(rc_i, forceT);
+			
+		}
+
+		// reset history when separated from both z-walls:
+		if (!inContact) {
+			spheres[i].wallContactHist = make_float3(0.0f, 0.0f, 0.0f);
+		}
+		
+	}
+}
+
+
+
+// --------------------------------------------------------
 // IBM3D kernel to calculate sphere-sphere interactions
 // using the radix-sort lists:
 // --------------------------------------------------------
@@ -1443,7 +1580,7 @@ __global__ void sphere_interactions_with_friction_radix_PSM(
 				int j = radix.particleIndices[k];
 				if (j < 0 || j >= nSpheres) continue;
 				if (i==j) continue;
-				pairwise_sphere_interaction_forces_with_friction(i,j,dem,spheres,Box,pbcFlag);
+				pairwise_sphere_interaction_forces_with_friction(i,j,dem,spheres,radix,Box,pbcFlag);
 			}
 		}
 				
@@ -1461,7 +1598,7 @@ __global__ void sphere_interactions_with_friction_radix_PSM(
 					int j = radix.particleIndices[k];
 					if (j < 0 || j >= nSpheres) continue;
 					if (i==j) continue;
-					pairwise_sphere_interaction_forces_with_friction(i,j,dem,spheres,Box,pbcFlag);
+					pairwise_sphere_interaction_forces_with_friction(i,j,dem,spheres,radix,Box,pbcFlag);
 				}
 			}
 		}
@@ -1482,6 +1619,7 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 	const int j,
 	const contact dem,
 	sphere* spheres,
+	radixdata_psm radix,
 	float3 Box,
 	int3 pbcFlag)
 {
@@ -1552,7 +1690,8 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 			const float kT = dem.kT;
 			const float cN = dem.cN;
 			const float cT = dem.cT;
-			const float muFric = dem.muFric;			
+			const float muFric = dem.muFric;
+			const float dt = 1.0f;   // assumed time step			
 					
 			// normal force (linear spring-damper model)
 			const float overlap = Ri + Rj - r;
@@ -1562,10 +1701,25 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 			if (forceN < 0.0f) forceN = 0.0f;
 			spheres[i].f += forceN*uij;
 						
-			// tangential (friction) force model
-			float3 uTij = vij - uNormij*uij; // tangential relative velocity vector
-			float3 forceT = -cT*uTij;        // tangential damping/friction
+			// find tangential contact history for i-j pair
+			const int maxNbr = radix.maxContactNbrs;
+			const int base = i*maxNbr;			
+			int freeSlot = -1;
+			int slot = find_or_alloc_contact_slot(i, j, maxNbr, radix.contactPartnerID, &freeSlot);
+			float3 delta_t = (slot >= 0) ? radix.contactDeltaT[base + slot] : make_float3(0.0f, 0.0f, 0.0f);
+			if (slot < 0 && freeSlot >= 0) {
+				slot = freeSlot;
+				radix.contactPartnerID[base + slot] = j;
+				delta_t = make_float3(0.0f, 0.0f, 0.0f);
+			}
 			
+			// tangential force (linear spring-damper model)	
+			float3 uTij = vij - uNormij*uij;
+			delta_t += uTij * dt;
+			delta_t -= dot(delta_t, uij) * uij;			
+			//float3 forceT = -cT*uTij;
+			float3 forceT = -kT * delta_t - cT * uTij;
+						
 			// Coulomb friction limit check
 			float max_friction = muFric*forceN;
 			float forceTmag = length(forceT);
@@ -1573,13 +1727,113 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 				forceT = (forceT/forceTmag)*max_friction;
 			}
 			
-			// friction force and torque
+			// update contact history array
+			if (slot >= 0) {
+				radix.contactDeltaT[base + slot] = delta_t;
+			}
+			
+			// tangential force and torque added to sphere "i"
 			spheres[i].f += forceT;
 			spheres[i].t += cross(rc_i,forceT);
 						
 		}
 	}	
 }
+
+
+
+// --------------------------------------------------------
+// Find existing slot for partner j, or first 
+// free slot (-1) if not present
+// --------------------------------------------------------
+
+__device__ inline int find_or_alloc_contact_slot(
+	const int i,
+	const int j,
+	const int maxNeighbors,
+	const int* __restrict__ partnerID,
+	int* __restrict__ freeSlotOut)
+{
+	const int base = i * maxNeighbors;
+	int freeSlot = -1;
+	for (int s = 0; s < maxNeighbors; ++s) {
+		int pid = partnerID[base + s];
+		if (pid == j) return s;
+		if (pid == -1 && freeSlot == -1) freeSlot = s;
+	}
+	*freeSlotOut = freeSlot;
+	return -1;
+}
+
+
+
+// --------------------------------------------------------
+// Lightweight kernel to clear separated sphere-sphere
+// contact history slots (r >= Ri + Rj):
+// --------------------------------------------------------
+
+__global__ void cleanup_separated_sphere_contacts_PSM(
+	const sphere* __restrict__ spheres,
+	radixdata_psm radix,
+	const int nSpheres,
+	const float3 Box,
+	const int3 pbcFlag)
+{
+	int i = blockIdx.x * blockDim.x + threadIdx.x;
+	if (i >= nSpheres) return;
+
+	const int maxNbr = radix.maxContactNbrs;
+	const int base = i * maxNbr;
+	const float3 ri = spheres[i].r;
+	const float Ri = spheres[i].rad;
+
+	for (int s = 0; s < maxNbr; ++s) {
+		int j = radix.contactPartnerID[base + s];
+		if (j < 0) continue; // slot already empty
+
+		// Remove stale entries if partner index is invalid or spheres separated
+		if (j >= nSpheres) {
+			radix.contactPartnerID[base + s] = -1;
+			radix.contactDeltaT[base + s] = make_float3(0.0f, 0.0f, 0.0f);
+			continue;
+		}
+
+		float3 rij = ri - spheres[j].r;
+		rij -= roundf(rij / Box) * Box * pbcFlag;
+		const float dist = length(rij);
+		const float contactDist = Ri + spheres[j].rad;
+
+		if (dist >= contactDist) {
+			radix.contactPartnerID[base + s] = -1;
+			radix.contactDeltaT[base + s] = make_float3(0.0f, 0.0f, 0.0f);
+		}
+	}
+}
+
+
+
+
+
+
+
+
+
+
+
+// ******************************************************************************
+//	Radix sorting kernels...
+// ******************************************************************************
+
+
+
+
+
+
+
+
+
+
+
 
 
 
