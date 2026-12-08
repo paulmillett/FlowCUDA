@@ -216,6 +216,25 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 	int3);		
 
 
+__global__ void sphere_interactions_relaxation_radix_PSM(
+	sphere*,
+	radixdata_psm,
+	contact,
+	int,
+	float3,	
+	int3);
+		
+
+__device__ inline void pairwise_sphere_interaction_forces_just_repulsion(
+	const int, 
+	const int,
+	const contact,
+	sphere*,
+	radixdata_psm,
+	float3,
+	int3);
+
+
 __device__ inline int find_or_alloc_contact_slot(
 	const int,
 	const int,

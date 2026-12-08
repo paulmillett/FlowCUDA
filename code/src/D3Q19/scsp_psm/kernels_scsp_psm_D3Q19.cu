@@ -1275,138 +1275,6 @@ __global__ void update_sphere_position_orientation_verlet_2_D3Q19(
 
 
 
-/*
-
-// Kernel 1: Calculate pairwise particle interactions & wall forces
-__global__ void computeForcesKernel(
-	Particle* particles,
-	Vec3* contactHistory, 
-    Vec3* wallContactHistory,
-	int numParticles,
-	DEMParams params,
-	double dt)
-{
-    // define sphere:
-	int i = blockIdx.x*blockDim.x+threadIdx.x;
-    if (i >= numParticles) return;
-
-    Particle p_i = particles[i];
-    Vec3 total_force = params.gravity * p_i.mass;
-    Vec3 total_torque = {0.0, 0.0, 0.0};
-
-    // 1. Particle-Particle Contacts
-    for (int j = 0; j < numParticles; ++j) {
-        int pair_idx = i * numParticles + j;
-
-        if (i == j) {
-            contactHistory[pair_idx] = Vec3{0, 0, 0};
-            continue;
-        }
-
-        Particle p_j = particles[j];
-        Vec3 r12 = p_j.pos - p_i.pos;
-        double dist = r12.norm();
-        double overlap = p_i.radius + p_j.radius - dist;
-
-        if (overlap > 0.0 && dist > 1e-12) {
-            Vec3 normal = r12 / dist; // Unit vector from i to j
-
-            Vec3 c1 = normal * p_i.radius;
-            Vec3 c2 = normal * (-p_j.radius);
-
-            Vec3 v1_c = p_i.vel + p_i.omega.cross(c1);
-            Vec3 v2_c = p_j.vel + p_j.omega.cross(c2);
-            Vec3 v_rel = v1_c - v2_c; // Relative velocity of i w.r.t j
-
-            double v_n = v_rel.dot(normal);
-            Vec3 v_t = v_rel - normal * v_n;
-
-            // Accumulated tangential displacement from global memory
-            Vec3 delta_t = contactHistory[pair_idx];
-            delta_t = delta_t + v_t * dt;
-            delta_t = delta_t - normal * delta_t.dot(normal); // Project onto tangent plane
-
-            // Normal Force
-            double F_n_mag = params.kn * overlap - params.gn * v_n;
-            if (F_n_mag < 0.0) F_n_mag = 0.0;
-            Vec3 F_n = normal * (-F_n_mag);
-
-            // Tangential Force (Trial)
-            Vec3 F_t_trial = delta_t * (-params.kt) - v_t * params.gt;
-
-            // Coulomb Friction
-            Vec3 F_t;
-            double max_friction = params.mu * F_n_mag;
-            double F_t_norm = F_t_trial.norm();
-
-            if (F_t_norm > max_friction && F_t_norm > 1e-12) {
-                F_t = F_t_trial.normalized() * max_friction;
-                if (params.kt > 0.0) {
-                    delta_t = (F_t * (-1.0) - v_t * params.gt) / params.kt;
-                }
-            } else {
-                F_t = F_t_trial;
-            }
-
-            contactHistory[pair_idx] = delta_t;
-
-            Vec3 F_total = F_n + F_t;
-            total_force += F_total;
-            total_torque += c1.cross(F_total);
-        } else {
-            contactHistory[pair_idx] = Vec3{0, 0, 0}; // Reset when separated
-        }
-    }
-
-    // 2. Ground Wall Collision (z = 0)
-    double overlap_wall = p_i.radius - p_i.pos.z;
-    if (overlap_wall > 0.0) {
-        Vec3 normal = {0.0, 0.0, 1.0};
-        Vec3 c = {0.0, 0.0, -p_i.radius};
-
-        Vec3 v_c = p_i.vel + p_i.omega.cross(c);
-        double v_n = v_c.dot(normal);
-        Vec3 v_t = v_c - normal * v_n;
-
-        Vec3 delta_t = wallContactHistory[i];
-        delta_t = delta_t + v_t * dt;
-        delta_t = delta_t - normal * delta_t.dot(normal);
-
-        double F_n_mag = params.kn * overlap_wall - params.gn * v_n;
-        if (F_n_mag < 0.0) F_n_mag = 0.0;
-        Vec3 F_n = normal * F_n_mag;
-
-        Vec3 F_t_trial = delta_t * (-params.kt) - v_t * params.gt;
-        Vec3 F_t;
-        double max_friction = params.mu * F_n_mag;
-        double F_t_norm = F_t_trial.norm();
-
-        if (F_t_norm > max_friction && F_t_norm > 1e-12) {
-            F_t = F_t_trial.normalized() * max_friction;
-            if (params.kt > 0.0) {
-                delta_t = (F_t * (-1.0) - v_t * params.gt) / params.kt;
-            }
-        } else {
-            F_t = F_t_trial;
-        }
-
-        wallContactHistory[i] = delta_t;
-
-        Vec3 F_total = F_n + F_t;
-        total_force += F_total;
-        total_torque += c.cross(F_total);
-    } else {
-        wallContactHistory[i] = Vec3{0, 0, 0};
-    }
-
-    particles[i].force = total_force;
-    particles[i].torque = total_torque;
-}
-
-*/
-
-
-
 // --------------------------------------------------------
 // IBM3D kernel to calculate sphere-wall interactions:
 // --------------------------------------------------------
@@ -1736,6 +1604,135 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 			spheres[i].f += forceT;
 			spheres[i].t += cross(rc_i,forceT);
 						
+		}
+	}	
+}
+
+
+
+// --------------------------------------------------------
+// IBM3D kernel to calculate sphere-sphere interactions
+// using the radix-sort lists with only relaxation
+// --------------------------------------------------------
+
+__global__ void sphere_interactions_relaxation_radix_PSM(
+	sphere* spheres,
+	radixdata_psm radix,
+	contact dem,
+	int nSpheres,
+	float3 Box,	
+	int3 pbcFlag)
+{
+	// define bead:
+	int i = blockIdx.x*blockDim.x + threadIdx.x;		
+	if (i < nSpheres) {		
+		
+		// -------------------------------
+		// calculate cell ID:
+		// -------------------------------
+		
+		int cellID = int(floor(spheres[i].r.x/radix.sizeCells))*radix.numCells.z*radix.numCells.y +  
+			         int(floor(spheres[i].r.y/radix.sizeCells))*radix.numCells.z +
+		             int(floor(spheres[i].r.z/radix.sizeCells));	
+				
+		if (cellID < 0 || cellID > radix.nCells-1) return;
+		
+		// -------------------------------
+		// loop over spheres in the same cell:
+		// -------------------------------
+		
+		int start = radix.cellStart[cellID];
+		if (start != -1) {
+			int end = radix.cellEnd[cellID];
+			for (int k=start; k<end; k++) {
+				int j = radix.particleIndices[k];
+				if (j < 0 || j >= nSpheres) continue;
+				if (i==j) continue;
+				pairwise_sphere_interaction_forces_just_repulsion(i,j,dem,spheres,radix,Box,pbcFlag);
+			}
+		}
+				
+		// -------------------------------
+		// loop over neighboring cells:
+		// -------------------------------
+		
+        for (int c=0; c<radix.nncells; c++) {
+            // get neighboring cell ID
+			int naborcellID = radix.cellMap[cellID*radix.nncells + c];
+			int start = radix.cellStart[naborcellID];
+			if (start != -1) {
+				int end = radix.cellEnd[naborcellID];
+				for (int k=start; k<end; k++) {
+					int j = radix.particleIndices[k];
+					if (j < 0 || j >= nSpheres) continue;
+					if (i==j) continue;
+					pairwise_sphere_interaction_forces_just_repulsion(i,j,dem,spheres,radix,Box,pbcFlag);
+				}
+			}
+		}
+		
+	}
+}
+
+
+
+// --------------------------------------------------------
+// This kernel just calculates normal repulsion forces 
+// between spheres, used when initially relaxing the particles
+// --------------------------------------------------------
+
+__device__ inline void pairwise_sphere_interaction_forces_just_repulsion(
+	const int i, 
+	const int j,
+	const contact dem,
+	sphere* spheres,
+	radixdata_psm radix,
+	float3 Box,
+	int3 pbcFlag)
+{
+	float3 rij = spheres[i].r - spheres[j].r;
+	rij -= roundf(rij/Box)*Box*pbcFlag;  // PBC's	
+	const float r = length(rij);	
+	const float Ri = spheres[i].rad;  // sphere radius
+	const float Rj = spheres[j].rad;  // sphere radius 
+	const float gapMax = 0.67f;       // max gap for lubrication forces
+	const float cutoff = Ri + Rj + gapMax;		
+
+	// -------------------------------
+	// interaction range:
+	// -------------------------------
+	
+	if (r < cutoff) {			
+		
+		float3 uij = rij/r;
+		
+		// -------------------------------
+		// contact point relative velocity:
+		// -------------------------------
+		
+		float3 rc_i = -Ri*uij;
+		float3 rc_j =  Rj*uij;
+		float3 v_ci = spheres[i].v + cross(spheres[i].w, rc_i);
+		float3 v_cj = spheres[j].v + cross(spheres[j].w, rc_j);		
+		float3 vij = v_ci - v_cj;      // Relative velocity at contact point (i relative to j)
+		float uNormij = dot(uij, vij); // Normal component of relative velocity
+				
+		// -------------------------------
+		// contact force:
+		// -------------------------------
+		
+		if (r < (Ri + Rj)) {			
+			// parameters from DEM struct
+			const float kN = 0.01*dem.kN;
+			const float cN = 0.01*dem.cN;
+					
+			// normal force (linear spring-damper model)
+			const float overlap = Ri + Rj - r;
+			float forceN_elastic = kN*overlap;
+			float forceN_damping = cN*uNormij;
+			float forceN = forceN_elastic + forceN_damping;
+			if (forceN < 0.0f) forceN = 0.0f;
+			spheres[i].f += forceN*uij;			
 		}
 	}	
 }

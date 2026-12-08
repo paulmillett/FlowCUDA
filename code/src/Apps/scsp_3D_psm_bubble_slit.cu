@@ -201,26 +201,64 @@ void scsp_3D_psm_bubble_slit::initSystem()
 	//lbm.set_all_sphere_radii_uniform(prad);
 	lbm.set_all_sphere_radii_gaussian(prad,1.0);
 	lbm.zero_all_sphere_forces_velocities();
-	lbm.randomize_spheres(1.5,prad+2.0);
-	lbm.adjust_fluid_density_inside_spheres();
-			
+	lbm.randomize_spheres(prad+2.0);
+	//lbm.randomize_spheres_no_overlap(1.5,prad+2.0);
+		
+	// ----------------------------------------------			
+	// calculate particle volume fraction: 
+	// ----------------------------------------------
+	
+	float Vbox = float(Nx)*float(Ny)*float(Nz);
+	float Vpar = lbm.getTotalParticleVolume();
+	float phi = Vpar/Vbox;
+	
+	cout << "total particle volume fraction = " << phi << endl;
+	
 	// ----------------------------------------------
 	// build the binMap array for neighbor lists: 
 	// ----------------------------------------------
 	
 	lbm.build_cellMap_radix(nBlocks,nThreads);	
 	
-	// ----------------------------------------------
-	// write initial output file:
+	// ----------------------------------------------		
+	// copy arrays from host to device: 
 	// ----------------------------------------------
 	
-	writeOutput("macros",0);
+	lbm.memcopy_host_to_device();	
+	
+	// ----------------------------------------------		
+	// relax particles to eliminate any overlapping: 
+	// ----------------------------------------------
+	
+	int nStepRelax = 0; //2000;
+	
+	for (int i=0; i<nStepRelax; i++) {
+		lbm.stepPSM_verlet_relax_particles(nBlocks,nThreads);
+	}	
+	
+	// ----------------------------------------------		
+	// copy arrays from device to host: 
+	// ----------------------------------------------
+	
+	lbm.memcopy_device_to_host();
+	
+	// ----------------------------------------------		
+	// adjust fluid density inside spheres: 
+	// ----------------------------------------------
+		
+	lbm.adjust_fluid_density_inside_spheres();
 	
 	// ----------------------------------------------		
 	// copy arrays from host to device: 
 	// ----------------------------------------------
 	
-	lbm.memcopy_host_to_device();
+	lbm.memcopy_host_to_device();	
+	
+	// ----------------------------------------------
+	// write initial output file:
+	// ----------------------------------------------
+	
+	writeOutput("macros",0);	
 	
 	// ----------------------------------------------
 	// initialize equilibrium populations: 
@@ -256,7 +294,8 @@ void scsp_3D_psm_bubble_slit::cycleForward(int stepsPerCycle, int currentCycle)
 	
 	for (int step=0; step<stepsPerCycle; step++) {
 		cummulativeSteps++;	
-		lbm.stepPSM_verlet_scmp_slit(bodyForx,nBlocks,nThreads);				
+		lbm.stepPSM_verlet_relax_particles(nBlocks,nThreads);
+		//lbm.stepPSM_verlet_scmp_slit(bodyForx,nBlocks,nThreads);				
 		cudaDeviceSynchronize();
 	}
 	

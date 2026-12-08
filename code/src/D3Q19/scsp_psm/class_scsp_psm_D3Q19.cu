@@ -406,6 +406,13 @@ float class_scsp_psm_D3Q19::getR(int i)
 	return rH[i];
 }
 
+float class_scsp_psm_D3Q19::getTotalParticleVolume()
+{
+	float sumV = 0.0f;
+	for (int i=0; i<nSpheres; i++) sumV += spheresH[i].vol;
+	return sumV;
+}
+
 
 
 // --------------------------------------------------------
@@ -502,8 +509,23 @@ void class_scsp_psm_D3Q19::set_all_sphere_radii_gaussian(float r, float stddevR)
 
 
 
+void class_scsp_psm_D3Q19::randomize_spheres(float sepWall)
+{	
+	for (int i=0; i<nSpheres; i++) {
+		// get random position
+		float3 shift = make_float3(0.0);
+		shift.x = (float)rand()/RAND_MAX*Box.x;
+		shift.y = (float)rand()/RAND_MAX*Box.y;
+		shift.z = sepWall + (float)rand()/RAND_MAX*(Box.z-2.0*sepWall);
+		// assign position to sphere
+		spheresH[i].r = shift;
+	}
+}
 
-void class_scsp_psm_D3Q19::randomize_spheres(float sepMin, float sepWall)
+
+
+
+void class_scsp_psm_D3Q19::randomize_spheres_no_overlap(float sepMin, float sepWall)
 {	
 	// randomly position spheres, without overlapping previous spheres:
 	float3* sphereCOM = (float3*)malloc(nSpheres*sizeof(float3));
@@ -691,6 +713,9 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_scmp_slit(float bodyForx, int nBlocks,
 	// particle-particle interactions:
 	radix_sphere_interactions_with_friction(nBlocks,nThreads);
 	
+	// particle-wall interactions:
+	sphere_wall_forces_zdir(nBlocks,nThreads);
+	
 	// map particles to the LBM lattice:
 	map_particles_to_lattice(nBlocks,nThreads);
 	cudaDeviceSynchronize();
@@ -707,6 +732,31 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_scmp_slit(float bodyForx, int nBlocks,
 	update_spheres_verlet_2(nBlocks,nThreads);
 	
 }
+
+
+
+void class_scsp_psm_D3Q19::stepPSM_verlet_relax_particles(int nBlocks, int nThreads)
+{
+	
+	// first velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_1(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// zero forces for both LBM and spheres:
+	zero_sphere_forces_torques(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// particle-particle interactions:
+	radix_sphere_interactions_relaxation(nBlocks,nThreads);
+	
+	// particle-wall interactions:
+	sphere_wall_forces_zdir(nBlocks,nThreads);	
+	
+	// second velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_2(nBlocks,nThreads);
+	
+}
+
 
 
 
@@ -763,6 +813,18 @@ void class_scsp_psm_D3Q19::zero_sphere_forces_torques(int nBlocks, int nThreads)
 {
 	zero_sphere_forces_torques_D3Q19 
 	<<<nBlocks,nThreads>>> (spheres,nSpheres);
+}
+
+
+
+// --------------------------------------------------------
+// Call to "sphere_wall_forces_zdir_PSM" kernel:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::sphere_wall_forces_zdir(int nBlocks, int nThreads)
+{
+	sphere_wall_forces_zdir_PSM 
+	<<<nBlocks,nThreads>>> (spheres,dem,dt,nSpheres,Box);
 }
 
 
@@ -923,6 +985,57 @@ void class_scsp_psm_D3Q19::radix_sphere_interactions_with_friction(int nBlocks, 
 	}	
 	
 }
+
+
+
+// --------------------------------------------------------
+// Call to kernel that calculates pairwise sphere forces
+// using radix-sort:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::radix_sphere_interactions_relaxation(int nBlocks, int nThreads)
+{
+	if (nSpheres > 1) {
+		
+		if (!binsFlag) cout << "Warning: particle radix arrays have not been initialized" << endl;								
+		
+		// calculate new cell hashes and reset particle indices
+		calculate_radix_cellIDs_per_sphere_PSM
+		<<<nBlocks,nThreads>>> (spheres,radix,nSpheres);
+		cudaDeviceSynchronize();
+		
+		// sort sphere indices by their updated cell hash
+	    thrust::device_ptr<int> th_hashes_ptr(radix.particleCellIDs);
+	    thrust::device_ptr<int> th_indices_ptr(radix.particleIndices);    
+	    thrust::sort_by_key(th_hashes_ptr, th_hashes_ptr + nSpheres, th_indices_ptr);
+		cudaDeviceSynchronize();
+		
+		// reset cell start & end indices to -1 every step
+		cudaMemset(radix.cellStart, -1, radix.nCells*sizeof(int));
+		cudaMemset(radix.cellEnd,   -1, radix.nCells*sizeof(int));
+		cudaDeviceSynchronize();
+		
+		// find starting and ending indices for occupied cells
+		calculate_radix_cell_offsets_PSM
+		<<<nBlocks,nThreads>>> (spheres,radix,nSpheres);
+		cudaDeviceSynchronize();
+		
+		// calculate pairwise sphere forces		
+		sphere_interactions_relaxation_radix_PSM
+		<<<nBlocks,nThreads>>> (spheres,radix,dem,nSpheres,Box,pbcFlag);
+		cudaDeviceSynchronize();
+		
+		// clear contact slots for sphere pairs that have separated
+		cleanup_separated_sphere_contacts_PSM
+		<<<nBlocks,nThreads>>> (spheres,radix,nSpheres,Box,pbcFlag);
+		cudaDeviceSynchronize();
+		
+	}	
+	
+}
+
+
+
 
 
 
