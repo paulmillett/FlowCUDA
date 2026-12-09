@@ -104,6 +104,7 @@ public:
 	void initial_equilibrium(int,int);
 	void map_particles_to_lattice(int,int);
 	void zero_sphere_forces_torques(int,int);
+	void zero_sphere_forces_torques_velocities(int,int);
 	void sphere_wall_forces_zdir(int,int);
 	void stream_collide_save(int,int);
 	void stream_collide_save_forcing(int,int);
@@ -123,7 +124,8 @@ public:
 	void add_body_force(float,float,float,int,int);	
 	void add_body_force_kolmogorov(float,int,int);	
 	void vtk_structured_output_ruvw(std::string,int,int,int,int,int);
-	void vtk_output_spheres(std::string,int);	
+	void vtk_output_spheres(std::string,int);
+	void write_xy_plane_volume_fraction(std::string,int,int);
 
 };
 

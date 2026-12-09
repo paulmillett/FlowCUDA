@@ -192,13 +192,18 @@ void scsp_3D_psm_bubble_slit::initSystem()
 	
 	lbm.set_pbcFlag(1,1,0);
 	
+	// ----------------------------------------------
+	// set the random number seed: 
+	// ----------------------------------------------
+	
+	srand(time(NULL));
+	
 	// ----------------------------------------------			
 	// initialize spheres: 
 	// ----------------------------------------------
 		
 	float prad = inputParams("Particles/radius",3.0f);	
 			
-	//lbm.set_all_sphere_radii_uniform(prad);
 	lbm.set_all_sphere_radii_gaussian(prad,1.0);
 	lbm.zero_all_sphere_forces_velocities();
 	lbm.randomize_spheres(prad+2.0);
@@ -230,11 +235,8 @@ void scsp_3D_psm_bubble_slit::initSystem()
 	// relax particles to eliminate any overlapping: 
 	// ----------------------------------------------
 	
-	int nStepRelax = 0; //2000;
-	
-	for (int i=0; i<nStepRelax; i++) {
-		lbm.stepPSM_verlet_relax_particles(nBlocks,nThreads);
-	}	
+	int nStepRelax = 10000;	
+	for (int i=0; i<nStepRelax; i++) lbm.stepPSM_verlet_relax_particles(nBlocks,nThreads);
 	
 	// ----------------------------------------------		
 	// copy arrays from device to host: 
@@ -294,8 +296,7 @@ void scsp_3D_psm_bubble_slit::cycleForward(int stepsPerCycle, int currentCycle)
 	
 	for (int step=0; step<stepsPerCycle; step++) {
 		cummulativeSteps++;	
-		lbm.stepPSM_verlet_relax_particles(nBlocks,nThreads);
-		//lbm.stepPSM_verlet_scmp_slit(bodyForx,nBlocks,nThreads);				
+		lbm.stepPSM_verlet_scmp_slit(bodyForx,nBlocks,nThreads);				
 		cudaDeviceSynchronize();
 	}
 	
@@ -330,6 +331,7 @@ void scsp_3D_psm_bubble_slit::writeOutput(std::string tagname, int step)
 	int precision = 3;
 	lbm.vtk_structured_output_ruvw(tagname,step,iskip,jskip,kskip,precision);
 	lbm.vtk_output_spheres("spheres",step);
+	lbm.write_xy_plane_volume_fraction("phi_vs_z",step,5);
 }
 
 

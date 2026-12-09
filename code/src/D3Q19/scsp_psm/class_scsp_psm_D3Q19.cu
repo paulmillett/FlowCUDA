@@ -742,8 +742,8 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_relax_particles(int nBlocks, int nThre
 	update_spheres_verlet_1(nBlocks,nThreads);
 	cudaDeviceSynchronize();
 	
-	// zero forces for both LBM and spheres:
-	zero_sphere_forces_torques(nBlocks,nThreads);
+	// zero forces and velocities for spheres:
+	zero_sphere_forces_torques_velocities(nBlocks,nThreads);
 	cudaDeviceSynchronize();
 	
 	// particle-particle interactions:
@@ -812,6 +812,18 @@ void class_scsp_psm_D3Q19::map_particles_to_lattice(int nBlocks, int nThreads)
 void class_scsp_psm_D3Q19::zero_sphere_forces_torques(int nBlocks, int nThreads)
 {
 	zero_sphere_forces_torques_D3Q19 
+	<<<nBlocks,nThreads>>> (spheres,nSpheres);
+}
+
+
+
+// --------------------------------------------------------
+// Call to "zero_sphere_forces_torques_velocities_D3Q19" kernel:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::zero_sphere_forces_torques_velocities(int nBlocks, int nThreads)
+{
+	zero_sphere_forces_torques_velocities_D3Q19 
 	<<<nBlocks,nThreads>>> (spheres,nSpheres);
 }
 
@@ -1252,6 +1264,78 @@ void class_scsp_psm_D3Q19::vtk_output_spheres(std::string tagname, int tagnum)
     outfile.close();
 	
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+// **********************************************************************************************
+// Analysis of data:
+// **********************************************************************************************
+
+
+
+
+
+
+
+
+
+
+
+
+// --------------------------------------------------------
+// Calculate local particle volume fraction on each xy-plane
+// (vs. z index) and write to file:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::write_xy_plane_volume_fraction(std::string tagname, int tagnum, int precision)
+{
+	
+    // -----------------------------------
+    //	Define the file location and name:
+    // -----------------------------------
+	
+	ofstream outfile;
+	std::stringstream filenamecombine;
+	filenamecombine << "vtkoutput/" << tagname << "_" << tagnum << ".dat";
+	string filename = filenamecombine.str();
+	outfile.open(filename.c_str(), ios::out | ios::trunc);
+	
+    // -----------------------------------
+    //	Calculate local volume fraction:
+    // -----------------------------------
+	
+	float planeVoxels = float(Nx * Ny);
+
+	for (int k=0; k<Nz; k++) {
+		float sumEps = 0.0;
+		for (int j=0; j<Ny; j++) {
+			for (int i=0; i<Nx; i++) {
+				int ndx = k*Nx*Ny + j*Nx + i;
+				sumEps += epsH[ndx];
+			}
+		}
+		double phi_xy = sumEps/planeVoxels;
+		outfile << k << "   " << fixed << setprecision(precision) << phi_xy << endl;
+	}
+	
+    // -----------------------------------
+    //	close file:
+    // -----------------------------------
+	
+	outfile.close();
+}
+
+
 
 
 

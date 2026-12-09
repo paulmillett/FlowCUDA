@@ -175,6 +175,11 @@ __global__ void zero_sphere_forces_torques_D3Q19(
 	int);
 
 
+__global__ void zero_sphere_forces_torques_velocities_D3Q19(
+	sphere*,	
+	int);
+
+
 __global__ void update_sphere_position_orientation_verlet_1_D3Q19(
 	sphere*,
 	float,

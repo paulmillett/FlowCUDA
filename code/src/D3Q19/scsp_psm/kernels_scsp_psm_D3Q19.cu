@@ -1223,6 +1223,26 @@ __global__ void zero_sphere_forces_torques_D3Q19(
 
 
 // --------------------------------------------------------
+// kernel to zero sphere forces & torques & velocities:
+// --------------------------------------------------------
+
+__global__ void zero_sphere_forces_torques_velocities_D3Q19(
+	sphere* spheres,	
+	int nSpheres)
+{
+	// define sphere:
+	int i = blockIdx.x*blockDim.x + threadIdx.x;		
+	if (i < nSpheres) {
+		spheres[i].f = make_float3(0.0f,0.0f,0.0f);
+		spheres[i].t = make_float3(0.0f,0.0f,0.0f);
+		spheres[i].v = make_float3(0.0f,0.0f,0.0f);
+		spheres[i].w = make_float3(0.0f,0.0f,0.0f);
+	}
+}
+
+
+
+// --------------------------------------------------------
 // kernel to update sphere position and orientation, first
 // half-step for the velocity-verlet algorithm:
 //
@@ -1695,8 +1715,8 @@ __device__ inline void pairwise_sphere_interaction_forces_just_repulsion(
 	const float r = length(rij);	
 	const float Ri = spheres[i].rad;  // sphere radius
 	const float Rj = spheres[j].rad;  // sphere radius 
-	const float gapMax = 0.67f;       // max gap for lubrication forces
-	const float cutoff = Ri + Rj + gapMax;		
+	const float gap = 0.67f;          // additional gap
+	const float cutoff = Ri + Rj + gap;		
 
 	// -------------------------------
 	// interaction range:
@@ -1721,19 +1741,18 @@ __device__ inline void pairwise_sphere_interaction_forces_just_repulsion(
 		// contact force:
 		// -------------------------------
 		
-		if (r < (Ri + Rj)) {			
-			// parameters from DEM struct
-			const float kN = 0.01*dem.kN;
-			const float cN = 0.01*dem.cN;
+		// parameters from DEM struct
+		const float kN = dem.kN;
+		const float cN = dem.cN;
 					
-			// normal force (linear spring-damper model)
-			const float overlap = Ri + Rj - r;
-			float forceN_elastic = kN*overlap;
-			float forceN_damping = cN*uNormij;
-			float forceN = forceN_elastic + forceN_damping;
-			if (forceN < 0.0f) forceN = 0.0f;
-			spheres[i].f += forceN*uij;			
-		}
+		// normal force (linear spring-damper model)
+		const float overlap = cutoff - r;
+		float forceN_elastic = kN*overlap;
+		float forceN_damping = cN*uNormij;
+		float forceN = forceN_elastic + forceN_damping;
+		if (forceN < 0.0f) forceN = 0.0f;
+		spheres[i].f += forceN*uij;			
+		
 	}	
 }
 
