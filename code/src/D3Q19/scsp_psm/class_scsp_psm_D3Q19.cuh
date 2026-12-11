@@ -91,6 +91,7 @@ public:
 	void set_sphere_radius(int,float);
 	void set_all_sphere_radii_uniform(float);
 	void set_all_sphere_radii_gaussian(float,float);
+	void set_all_sphere_radii_gaussian_bidisperse(int,int,float,float,float,float);
 	void zero_sphere_forces_velocities(int);
 	void zero_all_sphere_forces_velocities();
 	void randomize_spheres(float);
@@ -100,6 +101,7 @@ public:
 	void stepPSM_verlet_shear(float,int,int);
 	void stepPSM_verlet_scmp_shear(float,int,int);
 	void stepPSM_verlet_scmp_slit(float,int,int);
+	void stepPSM_verlet_scsp_slit(float,int,int);
 	void stepPSM_verlet_relax_particles(int,int);
 	void initial_equilibrium(int,int);
 	void map_particles_to_lattice(int,int);

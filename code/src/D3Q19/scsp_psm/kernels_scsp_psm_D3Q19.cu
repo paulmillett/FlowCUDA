@@ -192,11 +192,8 @@ __global__ void scsp_psm_add_body_force_D3Q19(
 
 
 // --------------------------------------------------------
-// D3Q19 kernel to set shear velocities at the y=0 and
-// y=Ny-1 boundaries.  The shear direction is the x-dir.
-// NOTE: This should be called AFTER the collide-streaming
-//       step.  It should be the last calculation for the 
-//       fluid update.  
+// D3Q19 kernel to map particles to the lattice, assigning
+// values to eps[] and pID[] arrays.  
 // --------------------------------------------------------
 
 __global__ void scsp_psm_map_particles_to_lattice_D3Q19(
@@ -261,6 +258,121 @@ __global__ void scsp_psm_map_particles_to_lattice_D3Q19(
 			}
 		}
 	}		
+}
+
+
+
+// --------------------------------------------------------
+// D3Q19 kernel to map particles to the lattice, assigning
+// values to eps[] and pID[] arrays.  
+// Note: this method is more efficient as it is based
+// on each sphere looping over the lattice sites rather
+// than each lattice site looping over the spheres.
+// --------------------------------------------------------
+
+__global__ void scsp_psm_map_particles_to_lattice_2_D3Q19(
+	float* eps,
+	int* pID,
+	const sphere* spheres,
+	int nSpheres,
+	int Nx,
+	int Ny,
+	int Nz,
+	float3 Box,
+	int3 pbcFlag)
+{
+	
+    // -----------------------------------------------
+    // define sphere:
+    // -----------------------------------------------
+	
+	int s = blockIdx.x * blockDim.x + threadIdx.x;
+		
+	if (s < nSpheres) {
+		
+		// --------------------------------------------------		
+		// lattice site indices:
+		// --------------------------------------------------
+		
+		const sphere si = spheres[s];
+		const float delta = 0.5f;      // interface half-width
+		const float reach = si.rad + delta;
+		const int halfSpan = int(ceilf(reach)) + 1;
+
+		// --------------------------------------------------		
+		// nearest voxel to sphere center:
+		// --------------------------------------------------
+
+		const int cx = int(roundf(si.r.x));
+		const int cy = int(roundf(si.r.y));
+		const int cz = int(roundf(si.r.z));
+
+		// --------------------------------------------------		
+		// loop over lattice footprint:
+		// --------------------------------------------------
+
+		for (int ix = -halfSpan; ix <= halfSpan; ++ix) {
+			int ii = cx + ix;
+			if (pbcFlag.x) {
+				ii = ((ii % Nx) + Nx) % Nx;
+			} else if (ii < 0 || ii >= Nx) {
+				continue;
+			}
+
+			for (int iy = -halfSpan; iy <= halfSpan; ++iy) {
+				int jj = cy + iy;
+				if (pbcFlag.y) {
+					jj = ((jj % Ny) + Ny) % Ny;
+				} else if (jj < 0 || jj >= Ny) {
+					continue;
+				}
+
+				for (int iz = -halfSpan; iz <= halfSpan; ++iz) {
+					int kk = cz + iz;
+					if (pbcFlag.z) {
+						kk = ((kk % Nz) + Nz) % Nz;
+					} else if (kk < 0 || kk >= Nz) {
+						continue;
+					}
+					
+					// -------------------------------------------	
+					// voxel index:
+					// -------------------------------------------
+
+					int ndx = kk * Nx * Ny + jj * Nx + ii;
+
+					// -------------------------------------------	
+					// distance between voxel and sphere center:
+					// -------------------------------------------
+
+					float3 r_voxel = make_float3(float(ii), float(jj), float(kk));
+					float3 dr = r_voxel - si.r;
+					dr -= roundf(dr / Box) * Box * pbcFlag; // PBCs
+					float dist = length(dr);
+					
+					// -------------------------------------------	
+					// map to lattice:
+					// -------------------------------------------
+					
+					// completely inside sphere
+					if (dist <= si.rad - delta) {
+						eps[ndx] = 1.0f;
+						pID[ndx] = s;
+					} 
+					
+					// at sphere interface
+					else if (dist <= reach) {
+						float eps_new = 0.5f * (1.0f - (dist - si.rad) / delta);
+						if (eps_new > eps[ndx]) {
+							eps[ndx] = eps_new;
+							pID[ndx] = s;
+						}
+					}
+					
+				}
+			}
+		}
+	}
 }
 
 
@@ -1550,7 +1662,7 @@ __device__ inline void pairwise_sphere_interaction_forces_with_friction(
 			// normal lubrication force:
 			float coeff = (Ri*Rj*Ri*Rj)/(Ri+Rj)/(Ri+Rj);			
 			float gap = r - Ri - Rj;
-			if (gap < 0.001f) gap = 0.001f;
+			if (gap < 0.01f) gap = 0.01f;
 			float invgap = 1.0f/gap - 1.0f/gapMax;		
 			float lubforce = -6.0f*M_PI*nu*coeff*uNormij*invgap;
 			float lubforcemag = fabs(lubforce);

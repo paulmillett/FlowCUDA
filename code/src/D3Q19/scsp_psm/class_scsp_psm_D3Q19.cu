@@ -479,7 +479,7 @@ void class_scsp_psm_D3Q19::set_all_sphere_radii_gaussian(float r, float stddevR)
 	// random number generator:
 	std::default_random_engine generator;
 	std::normal_distribution<double> distribution(r,stddevR);
-	// loop over cells:
+	// loop over spheres:
 	for (int i=0; i<nSpheres; i++) {
 		float r_i = distribution(generator);
 		set_sphere_radius(i,r_i);
@@ -487,6 +487,47 @@ void class_scsp_psm_D3Q19::set_all_sphere_radii_gaussian(float r, float stddevR)
 	}
 	outfile.close();
 }
+
+void class_scsp_psm_D3Q19::set_all_sphere_radii_gaussian_bidisperse(int N1, int N2, float r1, float r2, float stddevR1, float stddevR2)
+{
+	// make sure N1+N2 = nSpheres
+	if (N1+N2 != nSpheres) cout << "WRONG number of sphere populations in bimodal gaussian distribution!!!" << endl;
+	
+	// output file:
+	ofstream outfile;
+	std::stringstream filenamecombine;
+	filenamecombine << "vtkoutput/" << "distribution_Radii.dat";
+	string filename = filenamecombine.str();
+	outfile.open(filename.c_str(), ios::out | ios::app);
+	
+	// random number generator for type 1:
+	std::default_random_engine generator1;
+	std::normal_distribution<double> distribution1(r1,stddevR1);
+	
+	// loop over spheres type 1:
+	for (int i=0; i<N1; i++) {
+		float r_i = distribution1(generator1);
+		if (r_i < 1.5) r_i = 1.5;
+		set_sphere_radius(i,r_i);
+		outfile << fixed << setprecision(5) << r_i << endl;
+	}
+	
+	// random number generator for type 2:
+	std::default_random_engine generator2;
+	std::normal_distribution<double> distribution2(r2,stddevR2);
+	
+	// loop over spheres type 2:
+	for (int i=N1; i<(N1+N2); i++) {
+		float r_i = distribution2(generator2);
+		if (r_i < 1.5) r_i = 1.5;
+		set_sphere_radius(i,r_i);
+		outfile << fixed << setprecision(5) << r_i << endl;
+	}
+	
+	// close file
+	outfile.close();
+}
+
 
 
 
@@ -723,6 +764,42 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_scmp_slit(float bodyForx, int nBlocks,
 	// update fluid with scmp algorithm:
 	add_body_force(bodyForx,0.0,0.0,nBlocks,nThreads);
 	scmp_Shan_Chen_Combined_Forces(nBlocks,nThreads);
+	stream_collide_save_forcing(nBlocks,nThreads);
+	
+	// set wall boundary velocity to zero (also necessary to keep the fluid in contact with wall)
+	set_boundary_shear_velocity(0.000,0.000,nBlocks,nThreads);
+	
+	// second velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_2(nBlocks,nThreads);
+	
+}
+
+
+
+void class_scsp_psm_D3Q19::stepPSM_verlet_scsp_slit(float bodyForx, int nBlocks, int nThreads)
+{
+	
+	// first velocity-Verlet half-step for the spheres:
+	update_spheres_verlet_1(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// zero forces for both LBM and spheres:
+	zero_forces(nBlocks,nThreads);
+	zero_sphere_forces_torques(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// particle-particle interactions:
+	radix_sphere_interactions_with_friction(nBlocks,nThreads);
+	
+	// particle-wall interactions:
+	sphere_wall_forces_zdir(nBlocks,nThreads);
+	
+	// map particles to the LBM lattice:
+	map_particles_to_lattice(nBlocks,nThreads);
+	cudaDeviceSynchronize();
+	
+	// update fluid with scmp algorithm:
+	add_body_force(bodyForx,0.0,0.0,nBlocks,nThreads);
 	stream_collide_save_forcing(nBlocks,nThreads);
 	
 	// set wall boundary velocity to zero (also necessary to keep the fluid in contact with wall)

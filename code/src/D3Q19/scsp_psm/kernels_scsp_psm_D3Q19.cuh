@@ -69,6 +69,18 @@ __global__ void scsp_psm_map_particles_to_lattice_D3Q19(
 	int3);													 
 
 
+__global__ void scsp_psm_map_particles_to_lattice_2_D3Q19(
+	float*,
+	int*,
+	const sphere*,
+	int,
+	int,
+	int,
+	int,
+	float3,
+	int3);
+
+
 __global__ void scsp_psm_stream_collide_save_D3Q19(
 	float*,
     float*,
