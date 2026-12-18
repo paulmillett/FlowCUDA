@@ -1324,6 +1324,8 @@ __global__ void extrapolate_force_bead_rod_IBM3D(
 	float* fxLBM,
 	float* fyLBM,
 	float* fzLBM,
+	float3 Box,
+	int3 pbcFlag,
 	float L0,
 	int nBeadsPerRod,
 	int Nx,
@@ -1374,6 +1376,7 @@ __global__ void extrapolate_force_bead_rod_IBM3D(
 		
 		float denom = rods[rodID].J;  // L0*L0*nBeadsPerRod*(nBeadsPerRod*nBeadsPerRod - 1.0f)/12.0f;
 		float3 rrel = beads[i].r - rods[rodID].r;
+		rrel -= roundf(rrel/Box)*Box*pbcFlag;  // PBC's	
 		float3 Frot = cross(rods[rodID].t,rrel)/denom;
 		beadForce += Frot;		
 		
@@ -1571,14 +1574,22 @@ __global__ void build_radix_cellMap_IBM3D(
 __global__ void calculate_radix_cellIDs_per_bead_IBM3D(
 	beadrod* beads,
 	radixdata radix,
+	float3 Box,
 	int nBeads)
 {
 	// define bead:
 	int i = blockIdx.x*blockDim.x + threadIdx.x;		
-	if (i < nBeads) {		
+	if (i < nBeads) {
+		/*	
 		int cellID = int(floor(beads[i].r.x/radix.sizeCells))*radix.numCells.z*radix.numCells.y +  
 			         int(floor(beads[i].r.y/radix.sizeCells))*radix.numCells.z +
 		             int(floor(beads[i].r.z/radix.sizeCells));
+		*/
+		
+		int cellID = int(floorf((beads[i].r.x / Box.x) * radix.numCells.x)) * radix.numCells.z * radix.numCells.y +
+		             int(floorf((beads[i].r.y / Box.y) * radix.numCells.y)) * radix.numCells.z +
+		             int(floorf((beads[i].r.z / Box.z) * radix.numCells.z));
+		
 		if (cellID < 0 || cellID > radix.nCells-1) cellID = radix.nCells;  // for beads in backfill zone
 		radix.particleCellIDs[i] = cellID;
 		radix.particleIndices[i] = i;			
@@ -1685,6 +1696,7 @@ __global__ void check_bead_info_IBM3D(
 __global__ void build_bin_lists_for_beads_IBM3D(
 	beadrod* beads,
 	bindata bins,
+	float3 Box,
 	int nBeads)
 {
 	// define bead:
@@ -1697,10 +1709,16 @@ __global__ void build_bin_lists_for_beads_IBM3D(
 		
 		if (beads[i].r.x < 0.0) return;
 		
+		/*
 		int binID = int(floor(beads[i].r.x/bins.sizeBins))*bins.numBins.z*bins.numBins.y +  
 			        int(floor(beads[i].r.y/bins.sizeBins))*bins.numBins.z +
 		            int(floor(beads[i].r.z/bins.sizeBins));		
-						
+		*/
+				
+		int binID = int(floorf((beads[i].r.x / Box.x) * bins.numBins.x)) * bins.numBins.z * bins.numBins.y +
+		            int(floorf((beads[i].r.y / Box.y) * bins.numBins.y)) * bins.numBins.z +
+		            int(floorf((beads[i].r.z / Box.z) * bins.numBins.z));
+				
 		// -------------------------------
 		// update the lists:
 		// -------------------------------
@@ -1741,10 +1759,15 @@ __global__ void nonbonded_bead_interactions_IBM3D(
 		// -------------------------------
 		// calculate bin ID:
 		// -------------------------------
-		
+		/*
 		int binID = int(floor(beads[i].r.x/bins.sizeBins))*bins.numBins.z*bins.numBins.y +  
 			        int(floor(beads[i].r.y/bins.sizeBins))*bins.numBins.z +
 		            int(floor(beads[i].r.z/bins.sizeBins));		
+		*/
+		
+		int binID = int(floorf((beads[i].r.x / Box.x) * bins.numBins.x)) * bins.numBins.z * bins.numBins.y +
+		            int(floorf((beads[i].r.y / Box.y) * bins.numBins.y)) * bins.numBins.z +
+		            int(floorf((beads[i].r.z / Box.z) * bins.numBins.z));
 		
 		if (binID < 0 || binID > bins.nBins-1) return; 
 		
@@ -1811,10 +1834,15 @@ __global__ void nonbonded_bead_interactions_with_friction_IBM3D(
 		// -------------------------------
 		// calculate bin ID:
 		// -------------------------------
-		
+		/*
 		int binID = int(floor(beads[i].r.x/bins.sizeBins))*bins.numBins.z*bins.numBins.y +  
 			        int(floor(beads[i].r.y/bins.sizeBins))*bins.numBins.z +
 		            int(floor(beads[i].r.z/bins.sizeBins));		
+		*/
+		
+		int binID = int(floorf((beads[i].r.x / Box.x) * bins.numBins.x)) * bins.numBins.z * bins.numBins.y +
+		            int(floorf((beads[i].r.y / Box.y) * bins.numBins.y)) * bins.numBins.z +
+		            int(floorf((beads[i].r.z / Box.z) * bins.numBins.z));
 		
 		if (binID < 0 || binID > bins.nBins-1) return;
 		
@@ -1882,10 +1910,15 @@ __global__ void nonbonded_bead_interactions_with_virial_IBM3D(
 		// -------------------------------
 		// calculate bin ID:
 		// -------------------------------
-		
+		/*
 		int binID = int(floor(beads[i].r.x/bins.sizeBins))*bins.numBins.z*bins.numBins.y +  
 			        int(floor(beads[i].r.y/bins.sizeBins))*bins.numBins.z +
 		            int(floor(beads[i].r.z/bins.sizeBins));		
+		*/
+		
+		int binID = int(floorf((beads[i].r.x / Box.x) * bins.numBins.x)) * bins.numBins.z * bins.numBins.y +
+		            int(floorf((beads[i].r.y / Box.y) * bins.numBins.y)) * bins.numBins.z +
+		            int(floorf((beads[i].r.z / Box.z) * bins.numBins.z));
 		
 		if (binID < 0 || binID > bins.nBins-1) return;
 		
@@ -1953,10 +1986,15 @@ __global__ void nonbonded_bead_interactions_with_friction_radix_IBM3D(
 		// -------------------------------
 		// calculate cell ID:
 		// -------------------------------
-		
+		/*
 		int cellID = int(floor(beads[i].r.x/radix.sizeCells))*radix.numCells.z*radix.numCells.y +  
 			         int(floor(beads[i].r.y/radix.sizeCells))*radix.numCells.z +
 		             int(floor(beads[i].r.z/radix.sizeCells));	
+		*/
+		
+		int cellID = int(floorf((beads[i].r.x / Box.x) * radix.numCells.x)) * radix.numCells.z * radix.numCells.y +
+		             int(floorf((beads[i].r.y / Box.y) * radix.numCells.y)) * radix.numCells.z +
+		             int(floorf((beads[i].r.z / Box.z) * radix.numCells.z));
 				
 		if (cellID < 0 || cellID > radix.nCells-1) return;
 		

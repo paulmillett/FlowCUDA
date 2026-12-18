@@ -297,6 +297,8 @@ __global__ void extrapolate_force_bead_rod_IBM3D(
 	float*,
 	float*,
 	float*,
+	float3,
+	int3,
 	float,
 	int,
 	int,
@@ -323,6 +325,7 @@ __global__ void build_radix_cellMap_IBM3D(
 __global__ void calculate_radix_cellIDs_per_bead_IBM3D(
 	beadrod*,
 	radixdata,
+	float3,
 	int);
 
 
@@ -351,6 +354,7 @@ __global__ void check_bead_info_IBM3D(
 __global__ void build_bin_lists_for_beads_IBM3D(
 	beadrod*,
 	bindata,
+	float3,
 	int);
 		
 		

@@ -897,7 +897,7 @@ void class_rods_ibm3D::stepIBM_Euler(class_scsp_D3Q19& lbm, int nBlocks, int nTh
 	update_bead_velocity_rods(nBlocks,nThreads);
 	
 	// extrapolate rod force to fluid lattice (this uses bead positions from before update):
-	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,L0,nBeads,nBeadsPerRod);
+	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,Box,pbcFlag,L0,nBeads,nBeadsPerRod);
 
 }
 
@@ -943,7 +943,7 @@ void class_rods_ibm3D::stepIBM_Euler_kolmogorov(class_scsp_D3Q19& lbm, int nBloc
 	update_bead_velocity_rods(nBlocks,nThreads);
 	
 	// extrapolate rod force to fluid lattice (this uses bead positions from before update):
-	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,L0,nBeads,nBeadsPerRod);
+	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,Box,pbcFlag,L0,nBeads,nBeadsPerRod);
 
 }
 
@@ -991,7 +991,7 @@ void class_rods_ibm3D::stepIBM_Euler_settling(class_scsp_D3Q19& lbm, float Fzgra
 	update_bead_velocity_rods(nBlocks,nThreads);
 	
 	// extrapolate rod force to fluid lattice (this uses bead positions from before update):
-	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,L0,nBeads,nBeadsPerRod);
+	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,Box,pbcFlag,L0,nBeads,nBeadsPerRod);
 
 }
 
@@ -1039,7 +1039,7 @@ void class_rods_ibm3D::stepIBM_Euler_cylindrical_channel(class_scsp_D3Q19& lbm, 
 	update_bead_velocity_rods(nBlocks,nThreads);
 	
 	// extrapolate rod force to fluid lattice (this uses bead positions from before update):
-	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,L0,nBeads,nBeadsPerRod);	
+	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,Box,pbcFlag,L0,nBeads,nBeadsPerRod);	
 			
 }
 
@@ -1094,7 +1094,7 @@ void class_rods_ibm3D::stepIBM_Euler_nozzle_channel(class_scsp_D3Q19& lbm, float
 	update_bead_velocity_rods(nBlocks,nThreads);
 	
 	// extrapolate rod force to fluid lattice (this uses bead positions from before update):
-	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,L0,nBeads,nBeadsPerRod);
+	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,Box,pbcFlag,L0,nBeads,nBeadsPerRod);
 			
 }
 
@@ -1136,7 +1136,7 @@ void class_rods_ibm3D::stepIBM_Euler_nozzle_channel_radix(class_scsp_D3Q19& lbm,
 	update_bead_velocity_rods(nBlocks,nThreads);
 	
 	// extrapolate rod force to fluid lattice (this uses bead positions from before update):
-	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,L0,nBeads,nBeadsPerRod);
+	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,Box,pbcFlag,L0,nBeads,nBeadsPerRod);
 			
 }
 
@@ -1196,7 +1196,7 @@ void class_rods_ibm3D::stepIBM_Euler_push_inside_duct(int nSteps, int nBlocks, i
 	// ----------------------------------------------------------
 	
 	cout << " " << endl;
-	cout << "Pushing rods inside cylinder..." << endl;
+	cout << "Pushing rods inside duct..." << endl;
 	cout << " " << endl;
 	
 	for (int i=0; i<nSteps; i++) {
@@ -1234,7 +1234,7 @@ void class_rods_ibm3D::stepIBM_Euler_push_inside_slit(int nSteps, int nBlocks, i
 	// ----------------------------------------------------------
 	
 	cout << " " << endl;
-	cout << "Pushing rods inside cylinder..." << endl;
+	cout << "Pushing rods inside slit..." << endl;
 	cout << " " << endl;
 	
 	for (int i=0; i<nSteps; i++) {
@@ -1871,7 +1871,7 @@ void class_rods_ibm3D::build_bin_lists(int nBlocks, int nThreads)
 	if (nRods > 1) {
 		if (!binsFlag) cout << "Warning: IBM bin arrays have not been initialized" << endl;		
 		build_bin_lists_for_beads_IBM3D
-		<<<nBlocks,nThreads>>> (beads,bins,nBeads);		
+		<<<nBlocks,nThreads>>> (beads,bins,Box,nBeads);		
 	}	
 }
 
@@ -1935,7 +1935,7 @@ void class_rods_ibm3D::radix_nonbonded_bead_interactions_with_friction(int nBloc
 		
 		// calculate new cell hashes and reset particle indices
 		calculate_radix_cellIDs_per_bead_IBM3D
-		<<<nBlocks,nThreads>>> (beads,radix,nBeads);
+		<<<nBlocks,nThreads>>> (beads,radix,Box,nBeads);
 		cudaDeviceSynchronize();
 		
 		// sort bead indices by their updated cell hash
@@ -1975,7 +1975,7 @@ void class_rods_ibm3D::radix_reorder_beads(int nBlocks, int nThreads)
 				
 		// calculate new cell hashes and reset particle indices
 		calculate_radix_cellIDs_per_bead_IBM3D
-		<<<nBlocks,nThreads>>> (beads,radix,nBeads);
+		<<<nBlocks,nThreads>>> (beads,radix,Box,nBeads);
 		cudaDeviceSynchronize();
 		
 		// sort bead indices by their updated cell hash

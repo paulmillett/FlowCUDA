@@ -26,6 +26,25 @@ __global__ void psm_zero_forces_D3Q19(
 
 
 // --------------------------------------------------------
+// D3Q19 kernel to reset forces to zero: 
+// --------------------------------------------------------
+
+__global__ void psm_zero_particle_mapping_arrays_D3Q19(
+	float* eps,
+	int* pID,
+	int nVoxels)
+{
+	// define current voxel:
+	int i = blockIdx.x*blockDim.x + threadIdx.x;	
+	if (i < nVoxels) {			
+		eps[i] = 0.0;
+		pID[i] = -1;
+	}
+}
+
+
+
+// --------------------------------------------------------
 // D3Q19 initialize kernel:
 // --------------------------------------------------------
 
@@ -737,7 +756,7 @@ __global__ void scsp_psm_stream_collide_save_forcing_D3Q19(
 				// non-equil BB solid collision
 				int qopp = opp[q];
 				float omegaS = ft[qopp] - ft[q] + feqS[q] - feq[qopp];
-				f2[offst + q] = ft[q] + (1.0f - B)*omegaF + B*omegaS + F[q];
+				f2[offst + q] = ft[q] + (1.0f - B)*omegaF + B*omegaS + (1.0f - B)*F[q];
 				// sum hydrodynamic forces acting on the particle due to momemtum exchange
                 fx_node += omegaS*cx[q];
                 fy_node += omegaS*cy[q];
@@ -760,8 +779,8 @@ __global__ void scsp_psm_stream_collide_save_forcing_D3Q19(
             // Add local hydrodynamic torques to the particle, T = r x F
 			atomicAdd(&spheres[id].t.x, ry * fz_node - rz * fy_node);
             atomicAdd(&spheres[id].t.y, rz * fx_node - rx * fz_node);
-            atomicAdd(&spheres[id].t.z, rx * fy_node - ry * fx_node);			
-			
+            atomicAdd(&spheres[id].t.z, rx * fy_node - ry * fx_node);
+						
         } 
 		
         // --------------------------------------------------
@@ -1563,9 +1582,15 @@ __global__ void sphere_interactions_with_friction_radix_PSM(
 		// calculate cell ID:
 		// -------------------------------
 		
+		/*
 		int cellID = int(floor(spheres[i].r.x/radix.sizeCells))*radix.numCells.z*radix.numCells.y +  
 			         int(floor(spheres[i].r.y/radix.sizeCells))*radix.numCells.z +
 		             int(floor(spheres[i].r.z/radix.sizeCells));	
+		*/
+		
+		int cellID = int(floorf((spheres[i].r.x / Box.x) * radix.numCells.x)) * radix.numCells.z * radix.numCells.y +
+		             int(floorf((spheres[i].r.y / Box.y) * radix.numCells.y)) * radix.numCells.z +
+		             int(floorf((spheres[i].r.z / Box.z) * radix.numCells.z));
 				
 		if (cellID < 0 || cellID > radix.nCells-1) return;
 		
@@ -1763,10 +1788,16 @@ __global__ void sphere_interactions_relaxation_radix_PSM(
 		// calculate cell ID:
 		// -------------------------------
 		
+		/*
 		int cellID = int(floor(spheres[i].r.x/radix.sizeCells))*radix.numCells.z*radix.numCells.y +  
 			         int(floor(spheres[i].r.y/radix.sizeCells))*radix.numCells.z +
 		             int(floor(spheres[i].r.z/radix.sizeCells));	
-				
+		*/
+		
+		int cellID = int(floorf((spheres[i].r.x / Box.x) * radix.numCells.x)) * radix.numCells.z * radix.numCells.y +
+		             int(floorf((spheres[i].r.y / Box.y) * radix.numCells.y)) * radix.numCells.z +
+		             int(floorf((spheres[i].r.z / Box.z) * radix.numCells.z));
+		
 		if (cellID < 0 || cellID > radix.nCells-1) return;
 		
 		// -------------------------------
@@ -1833,7 +1864,7 @@ __device__ inline void pairwise_sphere_interaction_forces_just_repulsion(
 	// -------------------------------
 	// interaction range:
 	// -------------------------------
-	
+		
 	if (r < cutoff) {			
 		
 		float3 uij = rij/r;
@@ -2029,14 +2060,21 @@ __device__ inline int cell_index_PSM(
 __global__ void calculate_radix_cellIDs_per_sphere_PSM(
 	sphere* spheres,
 	radixdata_psm radix,
+	float3 Box,
 	int nSpheres)
 {
 	// define bead:
 	int i = blockIdx.x*blockDim.x + threadIdx.x;		
 	if (i < nSpheres) {		
+		/*
 		int cellID = int(floor(spheres[i].r.x/radix.sizeCells))*radix.numCells.z*radix.numCells.y +  
 			         int(floor(spheres[i].r.y/radix.sizeCells))*radix.numCells.z +
 		             int(floor(spheres[i].r.z/radix.sizeCells));
+		*/		
+		int cellID = int(floorf((spheres[i].r.x / Box.x) * radix.numCells.x)) * radix.numCells.z * radix.numCells.y +
+		             int(floorf((spheres[i].r.y / Box.y) * radix.numCells.y)) * radix.numCells.z +
+		             int(floorf((spheres[i].r.z / Box.z) * radix.numCells.z));
+		
 		if (cellID < 0 || cellID > radix.nCells-1) cellID = radix.nCells;  // for beads in backfill zone
 		radix.particleCellIDs[i] = cellID;
 		radix.particleIndices[i] = i;			

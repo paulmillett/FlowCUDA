@@ -12,7 +12,13 @@ __global__ void psm_zero_forces_D3Q19(
 	float*,
 	float*,
 	int);
-	
+
+
+__global__ void psm_zero_particle_mapping_arrays_D3Q19(
+	float*,
+	int*,
+	int);
+		
 
 __global__ void scsp_psm_initial_equilibrium_D3Q19(
 	float*,
@@ -282,6 +288,7 @@ __device__ inline int cell_index_PSM(
 __global__ void calculate_radix_cellIDs_per_sphere_PSM(
 	sphere*,
 	radixdata_psm,
+	float3,
 	int);
 
 

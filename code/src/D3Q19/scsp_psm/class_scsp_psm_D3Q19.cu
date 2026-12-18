@@ -80,7 +80,7 @@ class_scsp_psm_D3Q19::class_scsp_psm_D3Q19()
 	    radix.numCells.y = int(floor(Ny/radix.sizeCells));
 	    radix.numCells.z = int(floor(Nz/radix.sizeCells));
 		radix.nCells = radix.numCells.x*radix.numCells.y*radix.numCells.z;
-		radix.nncells = 26;
+		radix.nncells = 26;		
 	}	
 	
 }
@@ -415,9 +415,30 @@ float class_scsp_psm_D3Q19::getTotalParticleVolume()
 
 
 
-// --------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+// **********************************************************************************************
 // Setters for spheres:
-// --------------------------------------------------------
+// **********************************************************************************************
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -537,9 +558,13 @@ void class_scsp_psm_D3Q19::set_all_sphere_radii_gaussian_bidisperse(int N1, int 
 
 
 
-// --------------------------------------------------------
+
+
+// **********************************************************************************************
 // Set spheres' positions:
-// --------------------------------------------------------
+// **********************************************************************************************
+
+
 
 
 
@@ -604,6 +629,32 @@ void class_scsp_psm_D3Q19::randomize_spheres_no_overlap(float sepMin, float sepW
 		
 	}	
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+// **********************************************************************************************
+// Adjust fluid density inside spheres to match 'rhoSphere':
+// **********************************************************************************************
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -672,9 +723,19 @@ float class_scsp_psm_D3Q19::calc_separation_pbc(float3 r1, float3 r2)
 
 
 
-// --------------------------------------------------------
+// **********************************************************************************************
 // Take step forward for the PSM method:
-// --------------------------------------------------------
+// **********************************************************************************************
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -795,7 +856,8 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_scsp_slit(float bodyForx, int nBlocks,
 	sphere_wall_forces_zdir(nBlocks,nThreads);
 	
 	// map particles to the LBM lattice:
-	map_particles_to_lattice(nBlocks,nThreads);
+	map_particles_to_lattice_2(nBlocks,nThreads);
+	//map_particles_to_lattice(nBlocks,nThreads);
 	cudaDeviceSynchronize();
 	
 	// update fluid with scmp algorithm:
@@ -845,9 +907,16 @@ void class_scsp_psm_D3Q19::stepPSM_verlet_relax_particles(int nBlocks, int nThre
 
 
 
+
+
+
 // **********************************************************************************************
 // Calls to CUDA kernels for main calculations
 // **********************************************************************************************
+
+
+
+
 
 
 
@@ -878,6 +947,24 @@ void class_scsp_psm_D3Q19::map_particles_to_lattice(int nBlocks, int nThreads)
 {
 	scsp_psm_map_particles_to_lattice_D3Q19 
 	<<<nBlocks,nThreads>>> (eps,pID,spheres,nSpheres,Nx,Ny,Nz,nVoxels,Box,pbcFlag);
+}
+
+
+
+// --------------------------------------------------------
+// Call to "scsp_psm_map_particles_to_lattice_D3Q19" kernel:
+// --------------------------------------------------------
+
+void class_scsp_psm_D3Q19::map_particles_to_lattice_2(int nBlocks, int nThreads)
+{
+	// 1st: reset arrays:
+	psm_zero_particle_mapping_arrays_D3Q19
+	<<<nBlocks,nThreads>>> (eps,pID,nVoxels);
+	cudaDeviceSynchronize();
+	
+	// 2nd: map arrays:
+	scsp_psm_map_particles_to_lattice_2_D3Q19 
+	<<<nBlocks,nThreads>>> (eps,pID,spheres,nSpheres,Nx,Ny,Nz,Box,pbcFlag);
 }
 
 
@@ -1042,7 +1129,7 @@ void class_scsp_psm_D3Q19::radix_sphere_interactions_with_friction(int nBlocks, 
 		
 		// calculate new cell hashes and reset particle indices
 		calculate_radix_cellIDs_per_sphere_PSM
-		<<<nBlocks,nThreads>>> (spheres,radix,nSpheres);
+		<<<nBlocks,nThreads>>> (spheres,radix,Box,nSpheres);
 		cudaDeviceSynchronize();
 		
 		// sort sphere indices by their updated cell hash
@@ -1090,7 +1177,7 @@ void class_scsp_psm_D3Q19::radix_sphere_interactions_relaxation(int nBlocks, int
 		
 		// calculate new cell hashes and reset particle indices
 		calculate_radix_cellIDs_per_sphere_PSM
-		<<<nBlocks,nThreads>>> (spheres,radix,nSpheres);
+		<<<nBlocks,nThreads>>> (spheres,radix,Box,nSpheres);
 		cudaDeviceSynchronize();
 		
 		// sort sphere indices by their updated cell hash
@@ -1255,9 +1342,13 @@ void class_scsp_psm_D3Q19::add_body_force_kolmogorov(float Fo, int nBlocks, int 
 
 
 
+
+
 // **********************************************************************************************
 // Input/output calls
 // **********************************************************************************************
+
+
 
 
 
@@ -1278,7 +1369,7 @@ void class_scsp_psm_D3Q19::add_body_force_kolmogorov(float Fo, int nBlocks, int 
 void class_scsp_psm_D3Q19::vtk_structured_output_ruvw(std::string tagname, int tagnum,
                                                       int iskip, int jskip, int kskip, int precision)
 {
-	write_vtk_structured_grid(tagname,tagnum,Nx,Ny,Nz,rH,uH,vH,wH,iskip,jskip,kskip,precision);
+	write_vtk_structured_grid(tagname,tagnum,Nx,Ny,Nz,epsH,uH,vH,wH,iskip,jskip,kskip,precision);
 }
 
 
@@ -1333,7 +1424,18 @@ void class_scsp_psm_D3Q19::vtk_output_spheres(std::string tagname, int tagnum)
     for (int i=0; i<nSpheres; i++) {
         outfile << fixed << setprecision(3) << spheresH[i].rad << endl;
     }
+	
+    // -----------------------------------
+    //	write the particle index data
+    // -----------------------------------
+		
+    outfile << "SCALARS pindex int\n";
+    outfile << "LOOKUP_TABLE default\n";
 
+    for (int i=0; i<nSpheres; i++) {
+		outfile << i << endl;
+    }
+	
     // -----------------------------------
     //	Close the file:
     // -----------------------------------

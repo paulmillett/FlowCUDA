@@ -173,7 +173,7 @@ void scsp_3D_psm_slit::initSystem()
 	// set the random number seed: 
 	// ----------------------------------------------
 	
-	srand(time(NULL));
+	//srand(time(NULL));
 	
 	// ----------------------------------------------			
 	// initialize spheres: 
@@ -184,7 +184,7 @@ void scsp_3D_psm_slit::initSystem()
 	//lbm.set_all_sphere_radii_gaussian(prad,1.0);
 	int N1 = nSpheres/2;
 	int N2 = nSpheres - N1;
-	lbm.set_all_sphere_radii_gaussian_bidisperse(N1,N2,2.1,4.0,0.0,0.0);
+	lbm.set_all_sphere_radii_gaussian_bidisperse(N1,N2,3.0,6.0,0.0,0.0);
 	
 	
 	lbm.zero_all_sphere_forces_velocities();
@@ -218,7 +218,9 @@ void scsp_3D_psm_slit::initSystem()
 	// ----------------------------------------------
 	
 	int nStepRelax = 10000;	
-	for (int i=0; i<nStepRelax; i++) lbm.stepPSM_verlet_relax_particles(nBlocks,nThreads);
+	for (int i=0; i<nStepRelax; i++) {
+		lbm.stepPSM_verlet_relax_particles(nBlocks,nThreads);
+	}
 	
 	// ----------------------------------------------		
 	// copy arrays from device to host: 

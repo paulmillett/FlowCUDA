@@ -105,6 +105,7 @@ public:
 	void stepPSM_verlet_relax_particles(int,int);
 	void initial_equilibrium(int,int);
 	void map_particles_to_lattice(int,int);
+	void map_particles_to_lattice_2(int,int);
 	void zero_sphere_forces_torques(int,int);
 	void zero_sphere_forces_torques_velocities(int,int);
 	void sphere_wall_forces_zdir(int,int);
