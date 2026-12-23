@@ -99,6 +99,7 @@ class class_rods_ibm3D {
 	void semi_randomize_rods_xdir_alligned_cylinder(float,float,float,float);
 	float calc_separation_pbc(float3,float3);
 	void stepIBM_Euler(class_scsp_D3Q19&,int,int);
+	void stepIBM_Euler_radix(class_scsp_D3Q19&,int,int);
 	void stepIBM_Euler_kolmogorov(class_scsp_D3Q19&,int,int);
 	void stepIBM_Euler_settling(class_scsp_D3Q19&,float,int,int);
 	void stepIBM_Euler_cylindrical_channel(class_scsp_D3Q19&,float,int,int);

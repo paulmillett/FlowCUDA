@@ -207,7 +207,8 @@ void scsp_3D_rods_slit::initSystem()
 	// build the binMap array for neighbor lists: 
 	// ----------------------------------------------
 		
-	rods.build_binMap(nBlocks,nThreads);	
+	rods.build_binMap(nBlocks,nThreads);
+	rods.build_cellMap_radix(nBlocks,nThreads);		
 		
 	// ----------------------------------------------		
 	// copy arrays from host to device: 
@@ -309,8 +310,9 @@ void scsp_3D_rods_slit::cycleForward(int stepsPerCycle, int currentCycle)
 		cout << "-----------------------------------------------" << endl;
 		cout << "Equilibrating for " << nStepsEquilibrate << " steps..." << endl;
 		for (int i=0; i<nStepsEquilibrate; i++) {
+			if (i == 0) rods.radix_reorder_beads(nBlocks,nThreads);
 			if (i%10000 == 0) cout << "equilibration step " << i << endl;
-			rods.stepIBM_Euler(lbm,nBlocks,nThreads);
+			rods.stepIBM_Euler_radix(lbm,nBlocks,nThreads);
 			lbm.add_body_force(bodyForx,0.0,0.0,nBlocks,nThreads);
 			lbm.stream_collide_save_forcing(nBlocks,nThreads);	
 			cudaDeviceSynchronize();
@@ -327,7 +329,8 @@ void scsp_3D_rods_slit::cycleForward(int stepsPerCycle, int currentCycle)
 		
 	for (int step=0; step<stepsPerCycle; step++) {
 		cummulativeSteps++;
-		rods.stepIBM_Euler(lbm,nBlocks,nThreads);
+		if (step == 0) rods.radix_reorder_beads(nBlocks,nThreads);
+		rods.stepIBM_Euler_radix(lbm,nBlocks,nThreads);
 		lbm.add_body_force(bodyForx,0.0,0.0,nBlocks,nThreads);
 		lbm.stream_collide_save_forcing(nBlocks,nThreads);	
 		cudaDeviceSynchronize();
@@ -361,6 +364,7 @@ void scsp_3D_rods_slit::writeOutput(std::string tagname, int step)
 	
 	if (step == 0) {
 		// only print out vtk files
+		rods.count_rod_rod_contacts();
 		rods.orientation_in_cylindrical_channel(step);
 		lbm.vtk_structured_output_ruvw(tagname,step,iskip,jskip,kskip,precision); 
 		rods.write_output("rods",step);
@@ -368,6 +372,7 @@ void scsp_3D_rods_slit::writeOutput(std::string tagname, int step)
 	
 	if (step > 0) { 					
 		// output rod position & orientation: 
+		rods.count_rod_rod_contacts();
 		rods.orientation_in_cylindrical_channel(step);
 				
 		// calculate relative flow-rate:

@@ -907,6 +907,43 @@ void class_rods_ibm3D::stepIBM_Euler(class_scsp_D3Q19& lbm, int nBlocks, int nTh
 // Take step forward for rods IBM:
 // --------------------------------------------------------
 
+void class_rods_ibm3D::stepIBM_Euler_radix(class_scsp_D3Q19& lbm, int nBlocks, int nThreads) 
+{
+	
+	// ----------------------------------------------------------
+	//  here, the Euler algorithm is used to update the 
+	//  rod positions 
+	// ----------------------------------------------------------
+	
+	// zero fluid forces:
+	lbm.zero_forces(nBlocks,nThreads);
+	
+	// calculate IBM forces:
+	zero_bead_forces(nBlocks,nThreads);
+	zero_rod_forces_torques_moments(nBlocks,nThreads);
+	lbm.interpolate_gradient_of_velocity_rod(nBlocks,nThreads,beads,nBeads);
+	radix_nonbonded_bead_interactions_with_friction(nBlocks,nThreads);
+	compute_wall_forces(nBlocks,nThreads);
+	unwrap_bead_coordinates(nBlocks,nThreads);
+	sum_rod_forces_torques_moments(nBlocks,nThreads);	
+	
+	// update IBM positions:
+	enforce_max_rod_force_torque(nBlocks,nThreads);
+	update_rod_position_orientation_fluid(nBlocks,nThreads);
+	update_bead_position_rods(nBlocks,nThreads);
+	update_bead_velocity_rods(nBlocks,nThreads);
+	
+	// extrapolate rod force to fluid lattice (this uses bead positions from before update):
+	lbm.extrapolate_force_bead_rod(nBlocks,nThreads,beads,rods,Box,pbcFlag,L0,nBeads,nBeadsPerRod);
+	
+}
+
+
+
+// --------------------------------------------------------
+// Take step forward for rods IBM:
+// --------------------------------------------------------
+
 void class_rods_ibm3D::stepIBM_Euler_kolmogorov(class_scsp_D3Q19& lbm, int nBlocks, int nThreads) 
 {
 		
